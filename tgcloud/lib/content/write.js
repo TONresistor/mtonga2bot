@@ -102,7 +102,6 @@ export async function createComment(input, { user }) {
     ':body': body,
     ':reply': reply,
   };
-  // A timeout can occur after commit. Reconcile retries against the last seen comment.
   const retry = input.retry_after_id;
   if (retry !== undefined && (!Number.isSafeInteger(retry) || retry < 0))
     reject('invalid retry');

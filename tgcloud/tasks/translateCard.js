@@ -64,7 +64,6 @@ async function translate(source) {
 }
 
 export default async function translateCard({ id } = {}) {
-  // Claim one unfinished card atomically. The scheduled run also recovers interrupted tasks.
   const eligible =
     "deleted_at IS NULL AND translations='' AND translation_attempts<4 AND translation_retry_at<=:now";
   const now = Date.now();

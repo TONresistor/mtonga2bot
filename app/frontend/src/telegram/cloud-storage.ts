@@ -34,7 +34,6 @@ export function rememberPreference(
 }
 
 export async function getCloudItem(key: string): Promise<string | null> {
-  // The welcome fallback is read by App only after the account is verified.
   const fallback = () => (key === ONBOARDED_KEY ? null : readFallback(key))
   const previous = fallback()
   const cs = window.Telegram?.WebApp?.CloudStorage

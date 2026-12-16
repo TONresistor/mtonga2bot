@@ -52,21 +52,17 @@ type CardTranslation = {
   how_to_achieve?: string
 }
 
-export type Suggestion = {
+type CardBase = {
   id: number
   author_id: number
   author_name: string
   author_handle?: string
-  kind: 'suggestion'
   title: string
   translations?: Record<'en' | 'ru', CardTranslation>
   body: string
-  what_we_want: string
   why_it_matters: string
-  how_to_achieve: string
   tags: SuggestionTag[]
   category: SuggestionCategory
-  status: SuggestionStatus
   upvotes: number
   downvotes: number
   score: number
@@ -76,26 +72,16 @@ export type Suggestion = {
   created_at: string
 }
 
-export type Issue = {
-  id: number
-  author_id: number
-  author_name: string
-  author_handle?: string
+export type Suggestion = CardBase & {
+  kind: 'suggestion'
+  what_we_want: string
+  how_to_achieve: string
+  status: SuggestionStatus
+}
+
+export type Issue = CardBase & {
   kind: 'issue'
-  title: string
-  translations?: Record<'en' | 'ru', CardTranslation>
-  body: string
   problem: string
-  why_it_matters: string
-  tags: SuggestionTag[]
-  category: SuggestionCategory
-  upvotes: number
-  downvotes: number
-  score: number
-  comment_count: number
-  user_vote: -1 | 0 | 1
-  subscribed: boolean
-  created_at: string
 }
 
 export type BoardContent = Suggestion | Issue

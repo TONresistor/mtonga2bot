@@ -8,10 +8,12 @@ import { Avatar } from '../../components/Avatar'
 import { TelegramIcon } from '../../components/TelegramIcon'
 import { useT } from '../../i18n/index'
 
+const LONG_PRESS_MS = 500
+const PRESS_TOLERANCE_PX = 10
+
 export const CommentCard = memo(function CommentCard({
   comment,
   photoURL,
-
   contentID,
   kind,
   own,
@@ -22,7 +24,6 @@ export const CommentCard = memo(function CommentCard({
 }: {
   comment: SuggestionComment
   photoURL?: string
-
   contentID: number
   kind: ContentKind
   own: boolean
@@ -79,14 +80,15 @@ export const CommentCard = memo(function CommentCard({
         press.current = {
           x: event.clientX,
           y: event.clientY,
-          timer: window.setTimeout(confirmDelete, 500),
+          timer: window.setTimeout(confirmDelete, LONG_PRESS_MS),
         }
       }}
       onPointerMove={(event) => {
         const start = press.current
         if (
           start &&
-          Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10
+          Math.hypot(event.clientX - start.x, event.clientY - start.y) >
+            PRESS_TOLERANCE_PX
         )
           cancelPress()
       }}

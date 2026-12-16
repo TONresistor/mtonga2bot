@@ -13,8 +13,9 @@ export function contentAuthorAvatarPath(
   return `${kind}:${contentID}:${userID}`
 }
 const avatars = new Map<string, { expires: number; request: Promise<Blob> }>()
-const cacheLifetime = 5 * 60_000
-const maxAvatars = 48
+export const AVATAR_BATCH_SIZE = 6
+const AVATAR_TTL_MS = 5 * 60_000
+const MAX_AVATARS = 48
 
 export function fetchAvatar(path = avatarPath()): Promise<Blob> {
   const cached = avatars.get(path)
@@ -22,11 +23,11 @@ export function fetchAvatar(path = avatarPath()): Promise<Blob> {
 
   const request = loadAvatar(path)
   avatars.delete(path)
-  if (avatars.size >= maxAvatars) {
+  if (avatars.size >= MAX_AVATARS) {
     const oldest = avatars.keys().next().value
     if (oldest !== undefined) avatars.delete(oldest)
   }
-  avatars.set(path, { expires: Date.now() + cacheLifetime, request })
+  avatars.set(path, { expires: Date.now() + AVATAR_TTL_MS, request })
   request.catch(() => {
     if (avatars.get(path)?.request === request) avatars.delete(path)
   })
@@ -44,8 +45,8 @@ const groups = new Map<string, PendingAvatar[]>()
 async function flush(group: string, kind: string, contentID: number) {
   const entries = groups.get(group)!
   groups.delete(group)
-  for (let start = 0; start < entries.length; start += 6) {
-    const batch = entries.slice(start, start + 6)
+  for (let start = 0; start < entries.length; start += AVATAR_BATCH_SIZE) {
+    const batch = entries.slice(start, start + AVATAR_BATCH_SIZE)
     const target = { kind, content_id: contentID }
     try {
       if (batch.length === 1) {

@@ -44,7 +44,6 @@ export async function getAvatar(input, { user }) {
     if (!allowed.has(unique[0])) reject('not found', 'NOT_FOUND');
     return loadPhoto(unique[0]);
   }
-  // Telegram rejects numeric object keys when serializing endpoint results.
   const photos = {};
   await Promise.all(
     unique

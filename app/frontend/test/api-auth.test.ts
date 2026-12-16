@@ -11,7 +11,11 @@ import {
   preloadFeed,
   takePreloadedFeed,
 } from '../src/api/index.js'
-import { call } from '../src/api/serverless.js'
+import {
+  call,
+  contentErrorCode,
+  ServerlessRequestError,
+} from '../src/api/serverless.js'
 import type { ServerlessError } from '../src/api/serverless.js'
 
 afterEach(() => {
@@ -292,4 +296,97 @@ test('Russian cards use Russian and all other locales use English without changi
   for (const lang of ['en', 'zh', 'fr'])
     assert.equal(localizedCard(item, lang).title, 'Title')
   assert.equal(item.title, 'Original')
+})
+
+test('refresh rebuilds each loaded page using the new ranking and cursor', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1 })
+  const feed = createFeedCache(42).get('issue', 'rating', '')
+  const cursors: unknown[] = []
+  const pages = [
+    { ids: [1, 2], cursor: 'old' },
+    { ids: [3, 4], cursor: 'obsolete' },
+    { ids: [5, 1], cursor: 'new' },
+    { ids: [2, 3], cursor: 'last' },
+    { ids: [4] },
+  ]
+  install((_name, input, done) => {
+    cursors.push(input.cursor)
+    const page = pages.shift()!
+    done(null, {
+      issues: page.ids.map((id) => ({ id })),
+      total: 5,
+      totals: { issues: 5, suggestions: 0 },
+      next_cursor: page.cursor,
+    })
+  })
+  await feed.load()
+  await feed.load(true)
+  t.mock.timers.tick(31_000)
+  await feed.load()
+  assert.deepEqual(
+    feed.getSnapshot().page?.items.map((item) => item.id),
+    [5, 1, 2, 3],
+  )
+  await feed.load(true)
+  assert.deepEqual(cursors, [undefined, 'old', undefined, 'new', 'last'])
+  assert.deepEqual(
+    feed.getSnapshot().page?.items.map((item) => item.id),
+    [5, 1, 2, 3, 4],
+  )
+  assert.equal(feed.getSnapshot().page?.next_cursor, undefined)
+})
+
+test('a failed comment survives refresh until its confirmed copy is returned', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1 })
+  const card = createDetailCache()('issue', 7)
+  const draft = {
+    id: -1,
+    author_id: 42,
+    author_name: 'Alex',
+    suggestion_id: 7,
+    body: 'Hello',
+    created_at: '2026-01-01T00:00:00Z',
+  }
+  let confirmed = false
+  install((_name, _input, done) =>
+    done(null, {
+      issue: { id: 7 },
+      comments: [{ ...draft, id: 8, author_id: confirmed ? 42 : 55 }],
+    }),
+  )
+  await card.load()
+  card.update((current) => current, {
+    failedComment: { comment: draft, after: 7 },
+  })
+  await card.load()
+  assert.equal(card.getSnapshot().failedComment?.comment.body, 'Hello')
+  confirmed = true
+  t.mock.timers.tick(16_000)
+  await card.load()
+  assert.equal(card.getSnapshot().failedComment, undefined)
+  assert.equal(card.getSnapshot().data?.comments.length, 1)
+})
+
+test('structured errors invalidate stale data independently of the message language', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1 })
+  const card = createDetailCache()('suggestion', 7)
+  install((_name, _input, done) =>
+    done(null, { suggestion: { id: 7 }, comments: [] }),
+  )
+  await card.load()
+  t.mock.timers.tick(16_000)
+  install((_name, _input, done) =>
+    done({
+      type: 'ENDPOINT_ERROR',
+      message: 'Introuvable',
+      parameters: { code: 'NOT_FOUND' },
+    }),
+  )
+  await card.load()
+  const { data, error } = card.getSnapshot()
+  assert.equal(data, null)
+  assert.ok(error instanceof ServerlessRequestError)
+  assert.equal(error.type, 'ENDPOINT_ERROR')
+  assert.equal(contentErrorCode(error), 'NOT_FOUND')
+  assert.equal(contentErrorCode(new Error('not found')), 'NOT_FOUND')
 })

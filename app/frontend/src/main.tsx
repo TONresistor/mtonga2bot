@@ -1,5 +1,5 @@
 import { postInit } from './api/auth'
-import { preloadFeed } from './api/content'
+import { preloadFeed } from './api/feed-cache'
 import { getCloudItem, LANG_KEY, ONBOARDED_KEY } from './telegram/cloud-storage'
 import { createRoot } from 'react-dom/client'
 import './styles.css'

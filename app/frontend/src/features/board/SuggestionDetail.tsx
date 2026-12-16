@@ -9,8 +9,6 @@ import {
   adminDeleteIssue,
   adminDeleteSuggestion,
   deleteComment as removeComment,
-  createIssueComment,
-  createSuggestionComment,
   localizedCard,
   type ContentDetail,
   setIssueSubscription,
@@ -24,15 +22,17 @@ import {
 import { TelegramIcon } from '../../components/TelegramIcon'
 import { useT, type TKey } from '../../i18n/index'
 import { useNotificationAccess } from '../notifications/NotificationAccess'
+import { contentErrorCode, errorMessage } from '../../api/serverless'
+import { CommentComposer } from './CommentComposer'
 import { CommentCard } from './CommentCard'
 import { suggestionCategoryKey } from './suggestion-categories'
 import { contentDeepLink } from './suggestion-links'
 import { shareContent } from './suggestion-share'
 import { suggestionTagDefinition, suggestionTagLabel } from './suggestion-tags'
-import {
-  useAutosizeTextarea,
-  useConversationScroll,
-} from './useConversationLayout'
+import { useConversationScroll } from './useConversationLayout'
+
+const COPY_FEEDBACK_MS = 1600
+const TRANSLATION_REFRESH_MS = [3000, 8000, 20000]
 
 export function SuggestionDetail({
   miniAppURL,
@@ -60,11 +60,8 @@ export function SuggestionDetail({
     data,
     error,
     voting: voteBusy,
-    sending: commentBusy,
-    failedComment,
   } = useSyncExternalStore(detail.subscribe, detail.getSnapshot)
   const [animateEntry] = useState(() => !data)
-  const [comment, setComment] = useState('')
   const [replyTo, setReplyTo] = useState<SuggestionComment | null>(null)
   const [actionError, setActionError] = useState('')
   const [subscriptionBusy, setSubscriptionBusy] = useState(false)
@@ -77,15 +74,15 @@ export function SuggestionDetail({
   const commentRef = useRef<HTMLTextAreaElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const [scrollRequest, setScrollRequest] = useState(0)
-  useAutosizeTextarea(commentRef, comment, data !== null && !error)
   useConversationScroll(scrollRef, scrollRequest)
 
+  const unavailable = contentErrorCode(error) === 'NOT_FOUND'
   useEffect(() => {
-    if (error === 'not found') {
+    if (unavailable) {
       onClose()
       onDeleted()
     }
-  }, [error, onClose, onDeleted])
+  }, [unavailable, onClose, onDeleted])
 
   useEffect(() => {
     void load()
@@ -148,77 +145,7 @@ export function SuggestionDetail({
       apply(result, false)
     } catch (reason) {
       apply(before, false)
-      setActionError(reason instanceof Error ? reason.message : 'error')
-    }
-  }
-
-  const sendComment = async (retry = false) => {
-    if (!data || detail.getSnapshot().sending || (failedComment && !retry))
-      return
-    const body = retry ? failedComment?.comment.body : comment.trim()
-    if (!body) return
-    const pending: SuggestionComment = failedComment?.comment ?? {
-      id: -1,
-      suggestion_id: id,
-      author_id: user.id,
-      author_name: user.first_name,
-      author_handle: user.username,
-      body,
-      created_at: new Date().toISOString(),
-      reply_to: replyTo ?? undefined,
-    }
-    const after =
-      failedComment?.after ??
-      data.comments.reduce((max, item) => Math.max(max, item.id), 0)
-    setActionError('')
-    if (!retry) {
-      setComment('')
-      setReplyTo(null)
-    }
-    const changeCount = (delta: number) => (item: BoardContent) => ({
-      ...item,
-      comment_count: Math.max(0, item.comment_count + delta),
-    })
-    detail.update(
-      (current) => ({
-        ...current,
-        content: changeCount(1)(current.content),
-        comments: [...current.comments, pending],
-      }),
-      { sending: true, failedComment: undefined },
-    )
-    onChanged(changeCount(1))
-    setScrollRequest((current) => current + 1)
-    try {
-      const create =
-        kind === 'issue' ? createIssueComment : createSuggestionComment
-      const result = await create(
-        id,
-        body,
-        pending.reply_to?.id,
-        retry ? after : undefined,
-      )
-      detail.update(
-        (current) => ({
-          ...current,
-          comments: current.comments.map((item) =>
-            item.id === -1 ? result.comment : item,
-          ),
-        }),
-        { sending: false },
-      )
-      window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success')
-    } catch (reason) {
-      detail.update(
-        (current) => ({
-          ...current,
-          content: changeCount(-1)(current.content),
-          comments: current.comments.filter((item) => item.id !== -1),
-        }),
-        { sending: false, failedComment: { comment: pending, after } },
-      )
-      onChanged(changeCount(-1))
-      setActionError(reason instanceof Error ? reason.message : 'error')
+      setActionError(errorMessage(reason))
     }
   }
 
@@ -239,7 +166,7 @@ export function SuggestionDetail({
       }))
       window.Telegram?.WebApp?.HapticFeedback?.selectionChanged()
     } catch (reason) {
-      setActionError(reason instanceof Error ? reason.message : 'error')
+      setActionError(errorMessage(reason))
     } finally {
       setSubscriptionBusy(false)
     }
@@ -251,7 +178,7 @@ export function SuggestionDetail({
     try {
       await navigator.clipboard.writeText(url)
       setCopied(true)
-      window.setTimeout(() => setCopied(false), 1600)
+      window.setTimeout(() => setCopied(false), COPY_FEEDBACK_MS)
       window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success')
     } catch {
       setActionError(t('suggestion_copy_failed'))
@@ -298,7 +225,7 @@ export function SuggestionDetail({
       onDeleted()
       onClose()
     } catch (reason) {
-      setActionError(reason instanceof Error ? reason.message : 'error')
+      setActionError(errorMessage(reason))
     } finally {
       setAdminBusy(false)
     }
@@ -347,7 +274,7 @@ export function SuggestionDetail({
           comment_count: Math.max(0, item.comment_count - 1),
         }))
       } catch (reason) {
-        setActionError(reason instanceof Error ? reason.message : 'error')
+        setActionError(errorMessage(reason))
       } finally {
         setDeletingCommentID(null)
       }
@@ -377,7 +304,7 @@ export function SuggestionDetail({
   const waitingForTranslation = !!data && !translations
   useEffect(() => {
     if (!waitingForTranslation) return
-    const timers = [3000, 8000, 20000].map((delay) =>
+    const timers = TRANSLATION_REFRESH_MS.map((delay) =>
       window.setTimeout(() => {
         if (!document.hidden) void detail.refreshTranslation()
       }, delay),
@@ -403,14 +330,14 @@ export function SuggestionDetail({
       }).format(new Date(suggestion.created_at))
     : ''
 
-  if (error === 'not found') return null
+  if (unavailable) return null
 
   return (
     <div className="suggestion-detail">
       <div className="suggestion-detail__scroll" ref={scrollRef}>
         {error ? (
           <div className="mtonga-state">
-            <p>{error}</p>
+            <p>{error.message}</p>
             <button type="button" onClick={load}>
               {t('mtonga_retry')}
             </button>
@@ -598,79 +525,16 @@ export function SuggestionDetail({
         )}
       </div>
       {suggestion && data && !error && (
-        <div className="suggestion-detail__footer">
-          <div className="suggestion-comment-compose">
-            {failedComment && (
-              <div className="suggestion-comment-compose__reply">
-                <span>
-                  <small>{failedComment.comment.body}</small>
-                </span>
-                <button
-                  className="comment-retry"
-                  type="button"
-                  onClick={() => void sendComment(true)}
-                >
-                  {t('mtonga_retry')}
-                </button>
-                <button
-                  type="button"
-                  aria-label={t('cancel')}
-                  onClick={() => {
-                    if (!comment) {
-                      setComment(failedComment.comment.body)
-                      setReplyTo(
-                        data.comments.find(
-                          (item) =>
-                            item.id === failedComment.comment.reply_to?.id,
-                        ) ?? null,
-                      )
-                    }
-                    detail.update((current) => current, {
-                      failedComment: undefined,
-                    })
-                    setActionError('')
-                  }}
-                >
-                  ×
-                </button>
-              </div>
-            )}
-            {replyTo && (
-              <div className="suggestion-comment-compose__reply">
-                <span>
-                  <strong>
-                    {t('suggestion_replying_to', { name: replyTo.author_name })}
-                  </strong>
-                  <small>{replyTo.body}</small>
-                </span>
-                <button
-                  type="button"
-                  aria-label={t('suggestion_cancel_reply')}
-                  onClick={() => setReplyTo(null)}
-                >
-                  ×
-                </button>
-              </div>
-            )}
-            <textarea
-              ref={commentRef}
-              value={comment}
-              maxLength={1000}
-              rows={2}
-              placeholder={t('suggestion_comment_ph')}
-              onChange={(event) => setComment(event.target.value)}
-            />
-            <button
-              className="suggestion-comment-compose__send"
-              type="button"
-              disabled={!comment.trim() || commentBusy || !!failedComment}
-              aria-label={t('suggestion_comment_send')}
-              onClick={() => void sendComment()}
-            >
-              {commentBusy ? <span>…</span> : <TelegramIcon name="send" />}
-            </button>
-          </div>
-        </div>
+        <CommentComposer
+          detail={detail}
+          user={user}
+          commentRef={commentRef}
+          replyTo={replyTo}
+          setReplyTo={setReplyTo}
+          setActionError={setActionError}
+          onChanged={onChanged}
+          onSend={() => setScrollRequest((current) => current + 1)}
+        />
       )}
     </div>
   )

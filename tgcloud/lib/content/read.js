@@ -91,14 +91,12 @@ export async function getContent(input, { user }) {
   return { [input.kind]: contentDTO(row), comments: await commentsFor(row.id) };
 }
 export async function invalidateFeed() {
-  // Fence off reads that began before this write committed.
   await cache
     .set(feedKey, String(Date.now()) + ':' + Math.random(), { ttl: 30 })
     .catch(() => {});
 }
 
 async function cachedPage(ranking, viewer) {
-  // Only ranking and totals are shared. Visibility and personal fields are read live.
   const rows = await db.all(
     `${fields} JOIN (
        SELECT key AS position, json_extract(value,'$.id') AS id,

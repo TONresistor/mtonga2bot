@@ -151,7 +151,6 @@
   background: currentColor;
 }
 .feed-skeleton i:nth-child(even)::after { width: 46%; }
-/* Reserve space immediately, but only reveal placeholders on slower requests. */
 .feed-skeleton[data-delay],
 .count-skeleton[data-delay],
 .suggestion-comments .feed-skeleton,

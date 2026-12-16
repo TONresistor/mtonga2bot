@@ -1,23 +1,12 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   createDetailCache,
-  fetchAvatar,
-  contentAuthorAvatarPath,
-  createFeedCache,
   type BoardContent,
-  type ContentFilter,
   type ContentKind,
   type SuggestionSort,
   type WebAppUser,
 } from '../../api/index'
+import { useBoardFeed } from './useBoardFeed'
 import { MTongaFlag } from '../../components/MTongaFlag'
 import { useT } from '../../i18n/index'
 import { FeedTabs } from './FeedTabs'
@@ -30,7 +19,6 @@ import type { ContentTarget } from './suggestion-links'
 
 export function MTonga({
   active,
-
   user,
   miniAppURL,
   adminModeEnabled,
@@ -38,7 +26,6 @@ export function MTonga({
   onInitialContentOpened,
 }: {
   active: boolean
-
   user: WebAppUser
   miniAppURL: string
   adminModeEnabled: boolean
@@ -46,25 +33,6 @@ export function MTonga({
   onInitialContentOpened: () => void
 }) {
   const { t } = useT()
-  const [kind, setKind] = useState<ContentFilter>(initialContent?.kind ?? 'all')
-  const mixedFeed = kind === 'all' || kind === 'mine'
-  const [feeds] = useState(() => createFeedCache(user.id))
-  const [sorts, setSorts] = useState<
-    Partial<Record<ContentFilter, SuggestionSort>>
-  >({})
-  const sort = sorts[kind] ?? 'rating'
-  const [query, setQuery] = useState('')
-  const [search, setSearch] = useState('')
-  const feed = useMemo(
-    () => feeds.get(kind, sort, search),
-    [feeds, kind, sort, search],
-  )
-  const { page, restored, error, loadingMore, loadMoreError } =
-    useSyncExternalStore(feed.subscribe, feed.getSnapshot)
-  const loading = !page && !error
-  const suggestions = page?.items ?? []
-  const totals = page?.totals ?? { suggestions: 0, issues: 0 }
-  const nextCursor = page?.next_cursor ?? null
   const [creating, setCreating] = useState<ContentKind | 'choose' | null>(null)
   const [getDetail] = useState(createDetailCache)
   const [selected, setSelected] = useState(() =>
@@ -78,143 +46,41 @@ export function MTonga({
     },
     [getDetail],
   )
-  const loadSentinel = useRef<HTMLDivElement>(null)
-  const boardRef = useRef<HTMLDivElement>(null)
-  const waitingFor = useRef<typeof feed | null>(null)
-  const [launchFeed] = useState(feed)
-
-  useLayoutEffect(() => {
-    const board = boardRef.current
-    if (!board) return
-    // Only stagger the first result of a pending request, never a restored tab.
-    const enter = active && !!page && !restored && waitingFor.current === feed
-    board.toggleAttribute('data-enter', enter)
-    waitingFor.current = active && loading ? feed : null
-  }, [active, feed, loading, page, restored])
+  const board = useBoardFeed(
+    user,
+    initialContent?.kind ?? 'all',
+    active,
+    selected !== null || creating !== null,
+    getDetail,
+  )
+  const {
+    kind,
+    sort,
+    query,
+    search,
+    setQuery,
+    submitSearch,
+    resetSearch,
+    selectKind,
+    selectSort,
+  } = board.filters
+  const { page, error, loadingMore, loadMoreError } = board.state
+  const {
+    loading,
+    boardRef,
+    loadSentinel,
+    refresh,
+    loadMore,
+    viewKey,
+    delaySkeleton,
+  } = board
+  const mixedFeed = kind === 'all' || kind === 'mine'
+  const suggestions = page?.items ?? []
+  const nextCursor = page?.next_cursor ?? null
 
   useEffect(() => {
     if (initialContent !== null) onInitialContentOpened()
   }, [initialContent, onInitialContentOpened])
-
-  const refresh = () => {
-    feeds.invalidate()
-    void feed.load()
-  }
-  useLayoutEffect(() => {
-    const screen = boardRef.current?.closest<HTMLElement>('.screen')
-    if (!screen) return
-    screen.scrollTop = feed.scroll
-    const save = () => {
-      feed.scroll = screen.scrollTop
-    }
-    screen.addEventListener('scroll', save, { passive: true })
-    return () => screen.removeEventListener('scroll', save)
-  }, [feed, active])
-  useEffect(() => {
-    if (!active || selected || creating) return
-    const sync = () => {
-      if (!document.hidden) void feed.load()
-    }
-    sync()
-    document.addEventListener('visibilitychange', sync)
-    return () => document.removeEventListener('visibilitychange', sync)
-  }, [feed, active, selected, creating])
-  useEffect(() => {
-    if (!active || selected || creating || !page || search || document.hidden)
-      return
-    const connection = (
-      navigator as Navigator & {
-        connection?: { saveData?: boolean; effectiveType?: string }
-      }
-    ).connection
-    if (connection?.saveData || connection?.effectiveType?.includes('2g'))
-      return
-    let cancelled = false
-    const timer = window.setTimeout(() => {
-      if (document.hidden) return
-      for (const item of page.items.slice(0, 2)) {
-        if (item.comment_count > 20) continue
-        const detail = getDetail(item.kind, item.id)
-        void Promise.resolve(detail.load()).then(() => {
-          if (cancelled || document.hidden || item !== page.items[0]) return
-          const comments = detail.getSnapshot().data?.comments ?? []
-          for (const comment of comments.slice(0, 6)) {
-            if (comment.author_id === user.id && user.photo_url) continue
-            void fetchAvatar(
-              contentAuthorAvatarPath(item.kind, item.id, comment.author_id),
-            ).catch(() => {})
-          }
-        })
-      }
-    }, 450)
-    return () => {
-      cancelled = true
-      window.clearTimeout(timer)
-    }
-  }, [
-    active,
-    selected,
-    creating,
-    page,
-    search,
-    getDetail,
-    user.id,
-    user.photo_url,
-  ])
-  useEffect(() => {
-    if (!page || performance.getEntriesByName('mtonga:feed-visible').length)
-      return
-    performance.measure('mtonga:feed-visible')
-  }, [page])
-
-  useEffect(() => {
-    const timeout = window.setTimeout(() => setSearch(query.trim()), 250)
-    return () => window.clearTimeout(timeout)
-  }, [query])
-
-  const loadMore = useCallback(() => feed.load(true), [feed])
-
-  useEffect(() => {
-    const sentinel = loadSentinel.current
-    if (
-      !active ||
-      selected ||
-      creating ||
-      !sentinel ||
-      !nextCursor ||
-      loadMoreError ||
-      loadingMore
-    )
-      return
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) void loadMore()
-      },
-      { rootMargin: '300px 0px' },
-    )
-    observer.observe(sentinel)
-    return () => observer.disconnect()
-  }, [
-    active,
-    selected,
-    creating,
-    loadMore,
-    loadMoreError,
-    loadingMore,
-    nextCursor,
-  ])
-
-  const selectSort = (next: SuggestionSort) => {
-    if (next === sort) return
-    window.Telegram?.WebApp?.HapticFeedback?.selectionChanged()
-    setSorts((current) => ({ ...current, [kind]: next }))
-  }
-
-  const selectKind = (next: ContentFilter) => {
-    if (next === kind) return
-    window.Telegram?.WebApp?.HapticFeedback?.selectionChanged()
-    setKind(next)
-  }
 
   const openSuggestionForm = (targetKind: ContentKind | 'choose') => {
     window.Telegram?.WebApp?.HapticFeedback?.impactOccurred('light')
@@ -223,17 +89,13 @@ export function MTonga({
 
   const checkExistingContributions = () => {
     setCreating(null)
-    setQuery('')
-    setSearch('')
+    resetSearch()
     selectKind('all')
     window.requestAnimationFrame(() => {
       boardRef.current?.closest<HTMLElement>('.screen')?.scrollTo({ top: 0 })
     })
   }
 
-  const initialLoad = loading
-  const delaySkeleton = feed !== launchFeed
-  const viewKey = JSON.stringify([kind, sort, search])
   const promptMode = contributionPromptMode({
     query,
     search,
@@ -284,7 +146,7 @@ export function MTonga({
           data-guide-tour="search"
           onSubmit={(event) => {
             event.preventDefault()
-            setSearch(query.trim())
+            submitSearch()
           }}
         >
           <SearchIcon />
@@ -303,10 +165,7 @@ export function MTonga({
             <button
               type="button"
               aria-label={t('mtonga_clear')}
-              onClick={() => {
-                setQuery('')
-                setSearch('')
-              }}
+              onClick={resetSearch}
             >
               ×
             </button>
@@ -326,7 +185,7 @@ export function MTonga({
       </div>
 
       <div className="mtonga-feed-toolbar">
-        {initialLoad ? (
+        {loading ? (
           <span
             key={viewKey}
             className="count-skeleton"
@@ -342,11 +201,7 @@ export function MTonga({
                   ? 'issue_count'
                   : 'mtonga_count',
               {
-                count: mixedFeed
-                  ? totals.issues + totals.suggestions
-                  : kind === 'issue'
-                    ? totals.issues
-                    : totals.suggestions,
+                count: page?.total ?? 0,
               },
             )}
           </h2>
@@ -378,11 +233,11 @@ export function MTonga({
       {error ? (
         <div className="mtonga-state">
           <p>{error}</p>
-          <button type="button" onClick={() => void feed.load()}>
+          <button type="button" onClick={() => void board.retry()}>
             {t('mtonga_retry')}
           </button>
         </div>
-      ) : initialLoad ? (
+      ) : loading ? (
         <div
           key={viewKey}
           className="feed-skeleton"
@@ -488,7 +343,7 @@ export function MTonga({
           )}
           onClose={() => setSelected(null)}
           onDeleted={refresh}
-          onChanged={(update) => feeds.update(selected.id, update)}
+          onChanged={(update) => board.updateCard(selected.id, update)}
         />
       )}
     </div>

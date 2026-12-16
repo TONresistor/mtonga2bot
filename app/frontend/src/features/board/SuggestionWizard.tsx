@@ -7,6 +7,7 @@ import {
   type SuggestionTag,
   type WebAppUser,
 } from '../../api/index'
+import { errorMessage } from '../../api/serverless'
 import resistanceDogAdminAvatar from '../../assets/resistance-dog-admin.webp'
 import { Avatar } from '../../components/Avatar'
 import { MTongaFlag } from '../../components/MTongaFlag'
@@ -19,6 +20,10 @@ import {
   useAutosizeTextarea,
   useConversationScroll,
 } from './useConversationLayout'
+
+const EMPTY_ANSWERS = { title: '', what: '', problem: '', why: '', how: '' }
+const TITLE_LIMIT = 140
+const ANSWER_LIMIT = 2400
 
 export function SuggestionWizard({
   user,
@@ -39,11 +44,7 @@ export function SuggestionWizard({
   const steps = contributionSteps(kind, initialKind === undefined)
   const [stepIndex, setStepIndex] = useState(0)
   const [duplicatesChecked, setDuplicatesChecked] = useState(false)
-  const [title, setTitle] = useState('')
-  const [whatWeWant, setWhatWeWant] = useState('')
-  const [problem, setProblem] = useState('')
-  const [whyItMatters, setWhyItMatters] = useState('')
-  const [howToAchieve, setHowToAchieve] = useState('')
+  const [answers, setAnswers] = useState(EMPTY_ANSWERS)
   const [tags, setTags] = useState<SuggestionTag[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -83,20 +84,12 @@ export function SuggestionWizard({
           : ''
       case 'duplicates':
         return duplicatesChecked ? t('suggestion_confirm_yes') : ''
-      case 'title':
-        return title
-      case 'what':
-        return whatWeWant
-      case 'problem':
-        return problem
-      case 'why':
-        return whyItMatters
-      case 'how':
-        return howToAchieve
       case 'tags':
         return tags.map(suggestionTagLabel).join(', ')
       case 'confirm':
         return ''
+      default:
+        return answers[id]
     }
   }
 
@@ -106,28 +99,8 @@ export function SuggestionWizard({
   useConversationScroll(scrollRef, stepIndex + 1)
 
   const setCurrentValue = (value: string) => {
-    switch (step.id) {
-      case 'title':
-        setTitle(value)
-        break
-      case 'what':
-        setWhatWeWant(value)
-        break
-      case 'problem':
-        setProblem(value)
-        break
-      case 'why':
-        setWhyItMatters(value)
-        break
-      case 'how':
-        setHowToAchieve(value)
-        break
-      case 'kind':
-      case 'duplicates':
-      case 'tags':
-      case 'confirm':
-        break
-    }
+    if (step.id in EMPTY_ANSWERS)
+      setAnswers((current) => ({ ...current, [step.id]: value }))
   }
 
   const advance = () => {
@@ -149,7 +122,8 @@ export function SuggestionWizard({
 
   const publish = async () => {
     if (kind === null || !duplicatesChecked || step.id !== 'confirm') return
-    if (tags.length === 0 || busy) {
+    if (busy) return
+    if (tags.length === 0) {
       setError(t('suggestion_tags_required'))
       return
     }
@@ -161,25 +135,25 @@ export function SuggestionWizard({
         kind === 'issue'
           ? (
               await createIssue({
-                title: title.trim(),
-                problem: problem.trim(),
-                why_it_matters: whyItMatters.trim(),
+                title: answers.title.trim(),
+                problem: answers.problem.trim(),
+                why_it_matters: answers.why.trim(),
                 tags,
               })
             ).issue
           : (
               await createSuggestion({
-                title: title.trim(),
-                what_we_want: whatWeWant.trim(),
-                why_it_matters: whyItMatters.trim(),
-                how_to_achieve: howToAchieve.trim(),
+                title: answers.title.trim(),
+                what_we_want: answers.what.trim(),
+                why_it_matters: answers.why.trim(),
+                how_to_achieve: answers.how.trim(),
                 tags,
               })
             ).suggestion
       window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success')
       onCreated(content)
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'error')
+      setError(errorMessage(reason))
       window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('error')
     } finally {
       setBusy(false)
@@ -198,11 +172,7 @@ export function SuggestionWizard({
 
   const chooseKind = (nextKind: ContentKind) => {
     if (kind !== nextKind) {
-      setTitle('')
-      setWhatWeWant('')
-      setProblem('')
-      setWhyItMatters('')
-      setHowToAchieve('')
+      setAnswers(EMPTY_ANSWERS)
       setTags([])
     }
     setKind(nextKind)
@@ -304,68 +274,14 @@ export function SuggestionWizard({
               </div>
             </BotMessage>
           ) : step.id === 'confirm' ? (
-            <>
-              <BotMessage
-                question={t(
-                  kind === 'issue'
-                    ? 'issue_confirm_intro'
-                    : 'suggestion_confirm_intro',
-                )}
-              >
-                <div className="suggestion-confirmation">
-                  <h2>{title.trim()}</h2>
-                  <p>{kind === 'issue' ? problem.trim() : whatWeWant.trim()}</p>
-                  <section>
-                    <strong>{t('suggestion_section_why')}</strong>
-                    <p>{whyItMatters.trim()}</p>
-                  </section>
-                  {kind === 'suggestion' && (
-                    <section>
-                      <strong>{t('suggestion_section_how')}</strong>
-                      <p>{howToAchieve.trim()}</p>
-                    </section>
-                  )}
-                </div>
-              </BotMessage>
-              <BotMessage
-                question={t(
-                  kind === 'issue'
-                    ? 'issue_confirm_public'
-                    : 'suggestion_confirm_public',
-                )}
-                current
-              >
-                <div className="suggestion-tag-options suggestion-confirm-options">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void publish()}
-                  >
-                    <span
-                      className="suggestion-tag-option__check"
-                      aria-hidden="true"
-                    />
-                    <span>
-                      {busy
-                        ? t(
-                            kind === 'issue'
-                              ? 'issue_sending'
-                              : 'suggestion_sending',
-                          )
-                        : t('suggestion_confirm_yes')}
-                    </span>
-                  </button>
-                  <button type="button" disabled={busy} onClick={back}>
-                    <span
-                      className="suggestion-tag-option__check"
-                      aria-hidden="true"
-                    />
-                    <span>{t('suggestion_confirm_no')}</span>
-                  </button>
-                </div>
-                {error && <p className="suggestion-form__error">{error}</p>}
-              </BotMessage>
-            </>
+            <ContributionConfirmation
+              kind={kind}
+              answers={answers}
+              busy={busy}
+              error={error}
+              publish={publish}
+              back={back}
+            />
           ) : (
             <BotMessage question={t(step.question)} current>
               {step.id === 'tags' && (
@@ -427,7 +343,7 @@ export function SuggestionWizard({
                 ref={textareaRef}
                 autoFocus
                 value={currentValue}
-                maxLength={step.id === 'title' ? 140 : 2400}
+                maxLength={step.id === 'title' ? TITLE_LIMIT : ANSWER_LIMIT}
                 rows={2}
                 placeholder={
                   step.id === 'title'
@@ -457,6 +373,74 @@ export function SuggestionWizard({
         </form>
       )}
     </div>
+  )
+}
+
+function ContributionConfirmation({
+  kind,
+  answers,
+  busy,
+  error,
+  publish,
+  back,
+}: {
+  kind: ContentKind | null
+  answers: typeof EMPTY_ANSWERS
+  busy: boolean
+  error: string
+  publish: () => void
+  back: () => void
+}) {
+  const { t } = useT()
+  return (
+    <>
+      <BotMessage
+        question={t(
+          kind === 'issue' ? 'issue_confirm_intro' : 'suggestion_confirm_intro',
+        )}
+      >
+        <div className="suggestion-confirmation">
+          <h2>{answers.title.trim()}</h2>
+          <p>
+            {kind === 'issue' ? answers.problem.trim() : answers.what.trim()}
+          </p>
+          <section>
+            <strong>{t('suggestion_section_why')}</strong>
+            <p>{answers.why.trim()}</p>
+          </section>
+          {kind === 'suggestion' && (
+            <section>
+              <strong>{t('suggestion_section_how')}</strong>
+              <p>{answers.how.trim()}</p>
+            </section>
+          )}
+        </div>
+      </BotMessage>
+      <BotMessage
+        question={t(
+          kind === 'issue'
+            ? 'issue_confirm_public'
+            : 'suggestion_confirm_public',
+        )}
+        current
+      >
+        <div className="suggestion-tag-options suggestion-confirm-options">
+          <button type="button" disabled={busy} onClick={() => void publish()}>
+            <span className="suggestion-tag-option__check" aria-hidden="true" />
+            <span>
+              {busy
+                ? t(kind === 'issue' ? 'issue_sending' : 'suggestion_sending')
+                : t('suggestion_confirm_yes')}
+            </span>
+          </button>
+          <button type="button" disabled={busy} onClick={back}>
+            <span className="suggestion-tag-option__check" aria-hidden="true" />
+            <span>{t('suggestion_confirm_no')}</span>
+          </button>
+        </div>
+        {error && <p className="suggestion-form__error">{error}</p>}
+      </BotMessage>
+    </>
   )
 }
 
