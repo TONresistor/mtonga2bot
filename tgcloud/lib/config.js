@@ -2,20 +2,29 @@ import { db } from 'sdk';
 
 // Configuration is in the bot's private DB, never in frontend assets.
 export async function configuration() {
-  const ready = await db.get(
-    "SELECT value FROM settings WHERE key='database_version'",
+  const row = await db.get(
+    `SELECT value, (SELECT value FROM settings WHERE key='database_version') AS version,
+       (SELECT value FROM settings WHERE key='admin_owner') AS owner,
+       (SELECT value FROM settings WHERE key='moderator_ids') AS moderators
+     FROM settings WHERE key='app'`,
   );
-  if (ready?.value !== '1')
+  if (row && row.version !== '1')
     throw new Error('Database setup or migration is incomplete');
-  const row = await db.get("SELECT value FROM settings WHERE key = 'app'");
   if (!row)
     throw new Error(
       'Serverless configuration missing: run scripts/configure-serverless.js',
     );
-  return JSON.parse(row.value);
+  return {
+    ...JSON.parse(row.value),
+    owner: row.owner ? JSON.parse(row.owner) : null,
+    moderators: JSON.parse(row.moderators ?? '[]'),
+  };
 }
 export function isAdmin(config, id) {
   return config.admin_ids.includes(id);
+}
+export function canModerate(config, id) {
+  return isAdmin(config, id) || config.moderators.includes(id);
 }
 export function miniAppURL(config) {
   return `https://t.me/${config.bot_username}`;

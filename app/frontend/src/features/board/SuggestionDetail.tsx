@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   adminDeleteIssue,
   adminDeleteSuggestion,
-  adminDeleteSuggestionComment,
+  deleteComment as removeComment,
   createIssueComment,
   createSuggestionComment,
   getContent,
@@ -235,11 +235,14 @@ export function SuggestionDetail({
     }
   }
 
-  const deleteComment = async (commentID: number) => {
-    if (!data || !adminModeEnabled || deletingCommentID !== null) return
+  const deleteComment = async (item: SuggestionComment) => {
+    const own = item.author_id === user?.id
+    if (!data || (!own && !adminModeEnabled) || deletingCommentID !== null)
+      return
+    const commentID = item.id
     const confirmed = await confirmAdminAction(
       t('admin_confirm_comment_title'),
-      t('admin_confirm_comment'),
+      own ? [...item.body].slice(0, 120).join('') : t('admin_confirm_comment'),
       t('admin_delete'),
       t('cancel'),
     )
@@ -247,7 +250,7 @@ export function SuggestionDetail({
     setDeletingCommentID(commentID)
     setActionError('')
     try {
-      await adminDeleteSuggestionComment(commentID)
+      await removeComment(commentID)
       setData(
         (current) =>
           current && {
@@ -456,8 +459,9 @@ export function SuggestionDetail({
                       contentID={suggestion.id}
                       kind={kind}
                       adminModeEnabled={adminModeEnabled}
-                      deleting={deletingCommentID === item.id}
-                      onDelete={() => void deleteComment(item.id)}
+                      own={item.author_id === user?.id}
+                      deleting={deletingCommentID !== null}
+                      onDelete={() => void deleteComment(item)}
                       onReply={() => {
                         setReplyTo(item)
                         window.Telegram?.WebApp?.HapticFeedback?.selectionChanged()

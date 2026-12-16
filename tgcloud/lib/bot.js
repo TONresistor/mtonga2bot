@@ -1,5 +1,5 @@
 import { drain, notificationStats } from './notifications/queue.js';
-import { api } from 'sdk';
+import { api, db } from 'sdk';
 import { configuration, isAdmin, miniAppURL } from './config.js';
 import { observeWriteAccess } from './users.js';
 
@@ -57,6 +57,52 @@ async function sendWelcome(message, config) {
   await api.sendMessage({ ...options, text });
 }
 
+async function addAdmin(message, config, command) {
+  const sender = message.from?.id;
+  if (
+    !sender ||
+    sender !== config.owner ||
+    !isAdmin(config, sender) ||
+    message.chat?.type !== 'private' ||
+    message.chat.id !== sender ||
+    message.forward_origin ||
+    message.forward_date ||
+    message.sender_chat ||
+    (command[1] &&
+      command[1].toLowerCase() !== config.bot_username.toLowerCase())
+  )
+    return;
+
+  const target = command[2]?.trim() ?? '';
+  const id = Number(target);
+  const lang = message.from.language_code?.toLowerCase() ?? '';
+  const copy = lang.startsWith('ru')
+    ? [
+        'Использование: /addadmin <ID пользователя>',
+        'Уже администратор',
+        'Администратор добавлен',
+      ]
+    : lang.startsWith('zh')
+      ? ['用法：/addadmin <用户 ID>', '已是管理员', '已添加管理员']
+      : ['Usage: /addadmin <user_id>', 'Already an admin', 'Admin added'];
+  let text = copy[0];
+  if (/^[1-9][0-9]*$/.test(target) && Number.isSafeInteger(id)) {
+    let added = false;
+    if (!isAdmin(config, id)) {
+      const result = await db.run(
+        `INSERT INTO settings(key,value) VALUES('moderator_ids',json_array(:id))
+         ON CONFLICT(key) DO UPDATE SET value=json_insert(settings.value,'$[#]',:id)
+         WHERE NOT EXISTS (SELECT 1 FROM json_each(settings.value) WHERE value=:id)
+         RETURNING key`,
+        { ':id': id },
+      );
+      added = result.rows.length > 0;
+    }
+    text = (added ? copy[2] : copy[1]) + ' · ' + target;
+  }
+  await api.sendMessage({ chat_id: sender, text });
+}
+
 async function handleMessage(message) {
   const config = await configuration();
   const user = message.from;
@@ -67,6 +113,10 @@ async function handleMessage(message) {
     message.date > 0
   )
     await observeWriteAccess(user, true, message.date * 1000);
+  const command = /^\/addadmin(?:@(\w+))?(?:\s+([\s\S]*))?$/.exec(
+    message.text ?? '',
+  );
+  if (command) return addAdmin(message, config, command);
   if (/^\/start(?:@\w+)?(?:\s|$)/.test(message.text ?? '')) {
     await sendWelcome(message, config);
   } else if (

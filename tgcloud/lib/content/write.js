@@ -1,4 +1,5 @@
 import { db } from 'sdk';
+import { canModerate } from '../config.js';
 import { positiveID, text, reject, databaseError } from '../validation.js';
 import { contentInput, kind } from './validation.js';
 import { contentRow, contentDTO, commentsFor } from './read.js';
@@ -103,12 +104,18 @@ export async function deleteContent(input, { user }) {
   if (!result.rows.length) reject('not found', 'NOT_FOUND');
   return { ok: true };
 }
-export async function deleteComment(input, { user }) {
+export async function deleteComment(input, { user, config }) {
   positiveID(input.id);
   const result = await db.run(
     `UPDATE suggestion_comments SET deleted_at=unixepoch()*1000,deleted_by=:user
-    WHERE id=:id AND deleted_at IS NULL RETURNING suggestion_id`,
-    { ':id': input.id, ':user': user.id },
+    WHERE id=:id AND deleted_at IS NULL AND (author_dev_id=:user OR :admin=1)
+      AND suggestion_id IN (SELECT id FROM suggestions WHERE deleted_at IS NULL)
+    RETURNING suggestion_id`,
+    {
+      ':id': input.id,
+      ':user': user.id,
+      ':admin': canModerate(config, user.id) ? 1 : 0,
+    },
   );
   if (!result.rows.length) reject('not found', 'NOT_FOUND');
   return { ok: true, suggestion_id: result.rows[0].suggestion_id };

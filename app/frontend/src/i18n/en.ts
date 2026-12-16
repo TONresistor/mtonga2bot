@@ -177,7 +177,6 @@ export const en = {
   admin_badge: 'Admin',
   admin_delete_suggestion: 'Delete suggestion',
   admin_delete_issue: 'Delete issue',
-  admin_delete_comment: 'Delete',
   admin_confirm_suggestion_title: 'Delete suggestion?',
   admin_confirm_suggestion:
     'This suggestion will disappear from the app. The action is recorded and remains reversible in the database.',

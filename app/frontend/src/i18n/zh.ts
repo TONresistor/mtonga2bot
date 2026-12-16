@@ -171,7 +171,6 @@ export const zh = {
   admin_badge: '管理员',
   admin_delete_suggestion: '删除建议',
   admin_delete_issue: '删除问题',
-  admin_delete_comment: '删除',
   admin_confirm_suggestion_title: '删除这条建议？',
   admin_confirm_suggestion:
     '该建议将从应用中隐藏。此操作会被记录，并可在数据库中恢复。',

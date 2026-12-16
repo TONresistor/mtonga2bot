@@ -166,3 +166,9 @@ export function createIssueComment(
     reply_to_comment_id: replyToCommentID,
   })
 }
+
+export function deleteComment(
+  id: number,
+): Promise<{ ok: true; suggestion_id: number }> {
+  return call('deleteComment', { id })
+}

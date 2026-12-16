@@ -1,3 +1,3 @@
 import { endpoint } from '../lib/endpoint.js';
 import { deleteContent } from '../lib/content/write.js';
-export default endpoint(deleteContent, { admin: true });
+export default endpoint(deleteContent, { moderation: true });

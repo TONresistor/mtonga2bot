@@ -182,7 +182,6 @@ export const ru = {
   admin_badge: 'Админ',
   admin_delete_suggestion: 'Удалить предложение',
   admin_delete_issue: 'Удалить проблему',
-  admin_delete_comment: 'Удалить',
   admin_confirm_suggestion_title: 'Удалить предложение?',
   admin_confirm_suggestion:
     'Предложение исчезнет из приложения. Действие записывается и остаётся обратимым в базе данных.',

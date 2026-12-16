@@ -77,6 +77,20 @@ test('concurrent submissions cannot bypass cooldown', async () => {
   assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
   assert.equal((await db.get('SELECT COUNT(*) AS n FROM suggestions')).n, 1);
 });
+test('authors can delete their own comments but other users cannot', async () => {
+  const { suggestion } = await create(input, ctx());
+  const { comment: first } = await comment(
+    { kind: 'suggestion', id: suggestion.id, body: 'first' },
+    ctx(44),
+  );
+  await assert.rejects(
+    removeComment({ id: first.id, admin: true, author_id: 44 }, ctx(42)),
+    /not found/,
+  );
+  await removeComment({ id: first.id }, ctx(44));
+  assert.equal((await list({}, ctx())).items[0].comment_count, 0);
+  await assert.rejects(removeComment({ id: first.id }, ctx(44)), /not found/);
+});
 test('replies cannot target another content item or a deleted comment', async () => {
   const a = (await create(input, ctx())).suggestion;
   const b = (

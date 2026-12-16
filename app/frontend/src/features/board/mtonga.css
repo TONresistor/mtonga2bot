@@ -983,9 +983,14 @@
   grid-template-columns: 36px minmax(0, 1fr);
   align-items: start;
   gap: 10px;
-  padding: 10px 12px 11px;
+  padding: 10px 12px 15px;
   border-radius: 16px;
   background: var(--section-bg);
+}
+.suggestion-comment[data-can-delete] {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 .suggestion-comment__avatar {
   display: block;
@@ -1003,22 +1008,8 @@
   display: inline-flex;
 }
 .suggestion-comment__content { min-width: 0; }
-.suggestion-comment__meta {
-  display: flex;
-  min-height: 36px;
-  align-items: stretch;
-  flex-direction: column;
-  gap: 0;
-  padding-right: 38px;
-}
-.suggestion-comment__delete-button {
-  display: block;
-  margin: 6px 0 0 auto;
-  color: var(--destructive);
-  font-size: 12px;
-  font-weight: 650;
-}
 .suggestion-comment strong {
+  display: block;
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
@@ -1028,33 +1019,33 @@
   white-space: nowrap;
 }
 .suggestion-comment time {
-  flex: 0 0 auto;
+  position: absolute;
+  right: 12px;
+  bottom: 3px;
   color: var(--subtitle);
-  font-size: 12px;
-  line-height: 17px;
+  font-size: 11px;
+  line-height: 12px;
 }
 .suggestion-comment__reply-button {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  display: inline-flex;
+  float: right;
+  display: flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 26px;
+  height: 26px;
+  margin: -5px -7px 0 10px;
   padding: 5px;
-  border-radius: 50%;
+  border-radius: 11px;
   color: var(--text);
   background: color-mix(in srgb, var(--text) 7%, transparent);
 }
 .suggestion-comment__quote {
   position: relative;
-  display: flex;
+  display: flow-root;
   min-width: 0;
   margin-top: 7px;
   padding: 7px 9px 7px 12px;
   border-radius: 10px;
-  flex-direction: column;
   background: color-mix(in srgb, var(--link) 14%, transparent);
 }
 .suggestion-comment__quote::before {
@@ -1068,7 +1059,6 @@
   background: var(--link);
 }
 .suggestion-comment__quote strong {
-  display: block;
   color: var(--link);
   font-size: 14px;
   line-height: 18px;
