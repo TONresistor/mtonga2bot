@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  ADMIN_FEATURE_TAP_COUNT,
-  adminFeaturesKey,
   adminModeKey,
   EXPERIMENTAL_FEATURE_TAP_COUNT,
   experimentalFeaturesKey,
-  shouldUnlockAdminFeatures,
+  initialAdminMode,
   shouldUnlockExperimentalFeatures,
   welcomeReplayKey,
 } from '../src/app/experimental-features.js'
@@ -22,11 +20,22 @@ test('experimental features unlock after seven consecutive profile taps', () => 
   assert.equal(welcomeReplayKey(42), 'tonofdevs:experimental:replay-welcome:42')
 })
 
-test('admin features unlock only for a verified admin after nine taps', () => {
-  assert.equal(ADMIN_FEATURE_TAP_COUNT, 9)
-  assert.equal(shouldUnlockAdminFeatures(8, true), false)
-  assert.equal(shouldUnlockAdminFeatures(9, true), true)
-  assert.equal(shouldUnlockAdminFeatures(9, false), false)
-  assert.equal(adminFeaturesKey(42), 'tonofdevs:admin:profile-unlocked:42')
-  assert.equal(adminModeKey(42), 'tonofdevs:admin:mode:42')
+test('verified admins start enabled unless they opted out on this device', (t) => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original)
+    else Reflect.deleteProperty(globalThis, 'localStorage')
+  })
+  const values = new Map<string, string>()
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (key: string) => values.get(key) ?? null },
+  })
+  assert.equal(initialAdminMode(42, true), true)
+  values.set(adminModeKey(42), '0')
+  assert.equal(initialAdminMode(42, true), false)
+  assert.equal(initialAdminMode(43, true), true)
+  values.set(adminModeKey(42), '1')
+  assert.equal(initialAdminMode(42, false), false)
+  assert.equal(initialAdminMode(42, true), true)
 })

@@ -145,3 +145,52 @@ test('background delivery respects retry_after and external mode', async () => {
   assert.equal(queued.length, 1);
   assert.equal(queued[0].options.delay, 60);
 });
+
+test('moderators receive the same new card alerts once, without global comment alerts', async () => {
+  await db.run(
+    "INSERT INTO settings(key,value) VALUES('moderator_ids','[99,51,52]')",
+  );
+  const settings = { ...config, moderators: [99, 51, 52] };
+  const ctx = (id) => ({ initData: { user: { id, first_name: 'Author' } } });
+  for (const [kind, author] of [
+    ['suggestion', 43],
+    ['issue', 44],
+  ]) {
+    const card = (
+      await create({ ...input, kind, problem: 'Problem' }, ctx(author))
+    )[kind];
+    const rows = await db.all(
+      'SELECT recipient_dev_id,text FROM notification_deliveries WHERE content_id=:id ORDER BY recipient_dev_id',
+      { ':id': card.id },
+    );
+    assert.deepEqual(
+      rows.map((row) => row.recipient_dev_id),
+      [51, 52, 99],
+    );
+    assert.equal(new Set(rows.map((row) => row.text)).size, 1);
+    await comment({ kind, id: card.id, body: 'Hello' }, ctx(author + 20));
+  }
+  assert.equal(
+    (
+      await db.get(
+        'SELECT COUNT(*) AS n FROM notification_deliveries WHERE comment_id IS NOT NULL AND recipient_dev_id IN (51,52)',
+      )
+    ).n,
+    0,
+  );
+  await db.run(
+    "UPDATE notification_deliveries SET status='cancelled' WHERE audience<>'moderator'",
+  );
+  for (let i = 0; i < 4; i++) {
+    await db.run(
+      "UPDATE settings SET value='0' WHERE key='notification_send_after'",
+    );
+    await drain({ ...settings, moderators: [51] }, { limit: 1 });
+  }
+  assert.deepEqual(
+    sent.map((item) => item.chat_id),
+    [51, 51],
+  );
+  assert.match(sent[0].text, /New suggestion/);
+  assert.match(sent[1].text, /New issue/);
+});

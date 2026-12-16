@@ -1,6 +1,20 @@
 import { db, api } from 'sdk';
 import { isAdmin, miniAppURL } from '../config.js';
 
+function canReceive(config, delivery, row) {
+  const recipient = delivery.recipient_dev_id;
+  const admin = isAdmin(config, recipient);
+  if (delivery.audience === 'moderator')
+    return (
+      delivery.comment_id == null &&
+      (admin || config.moderators?.includes(recipient))
+    );
+  if (!admin && !row.bot_write_allowed) return false;
+  if (delivery.audience === 'admin') return admin;
+  if (delivery.audience === 'direct') return row.direct_reply;
+  return row.subscribed || admin;
+}
+
 // Each task or manual recovery runs one bounded batch.
 // The DB is the source of truth; a lease prevents overlapping invocations from
 // claiming the same delivery. Bot API delivery remains at-least-once on crashes.
@@ -38,17 +52,11 @@ export async function drain(config, { limit = 8, budgetMs = 4000 } = {}) {
         ':comment': delivery.comment_id,
       },
     );
-    const admin = isAdmin(config, delivery.recipient_dev_id);
     const allowed =
       row &&
       row.deleted_at == null &&
       (delivery.comment_id == null || row.comment_exists) &&
-      (admin || row.bot_write_allowed) &&
-      (delivery.audience === 'admin'
-        ? admin
-        : delivery.audience === 'direct'
-          ? row.direct_reply
-          : row.subscribed || admin);
+      canReceive(config, delivery, row);
     if (!allowed) {
       await finish(delivery, 'cancelled');
       continue;

@@ -94,7 +94,7 @@ export function Main({
                   setTab('mtonga')
                   setGuideTourOpen(true)
                 }}
-                adminFeaturesUnlocked={experimentalFeatures.adminUnlocked}
+                adminFeaturesUnlocked={isAdmin}
                 adminModeEnabled={experimentalFeatures.adminModeEnabled}
                 onAdminModeChange={experimentalFeatures.setAdminModeEnabled}
               />

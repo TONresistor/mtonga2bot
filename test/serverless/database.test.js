@@ -44,5 +44,5 @@ test('failed explicit trigger update does not mark the database ready', async ()
       .value,
     '0',
   );
-  assert.equal(triggers.length, 9);
+  assert.equal(triggers.length, 10);
 });

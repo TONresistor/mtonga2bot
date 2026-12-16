@@ -5,6 +5,8 @@ import { db } from 'sdk';
 // Installed explicitly by the CLI after schema migration, never on user requests.
 const admins = `SELECT CAST(value AS INTEGER) AS value FROM json_each(
   (SELECT json_extract(value,'$.admin_ids') FROM settings WHERE key='app'))`;
+const publicationText = `'New '||NEW.kind||': "'||NEW.title||'"'||char(10)||'"'||
+        substr(CASE NEW.kind WHEN 'issue' THEN NEW.issue_description ELSE NEW.what_we_want END,1,120)||'"'`;
 export const triggers = [
   `CREATE TRIGGER IF NOT EXISTS content_insert_guard BEFORE INSERT ON suggestions BEGIN
     SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM devs WHERE id=NEW.author_dev_id)
@@ -16,9 +18,16 @@ export const triggers = [
     INSERT INTO suggestion_subscriptions(suggestion_id,dev_id) VALUES(NEW.id,NEW.author_dev_id);
     INSERT INTO notification_deliveries(event_key,content_id,recipient_dev_id,audience,text)
       SELECT NEW.kind||'.created.'||NEW.id,NEW.id,value,'admin',
-        'New '||NEW.kind||': "'||NEW.title||'"'||char(10)||'"'||
-        substr(CASE NEW.kind WHEN 'issue' THEN NEW.issue_description ELSE NEW.what_we_want END,1,120)||'"'
+        ${publicationText}
       FROM (${admins}) AS a;
+  END`,
+  `CREATE TRIGGER IF NOT EXISTS moderator_publications AFTER INSERT ON suggestions
+    WHEN COALESCE((SELECT value FROM settings WHERE key='importing'),'0')='0' BEGIN
+    INSERT INTO notification_deliveries(event_key,content_id,recipient_dev_id,audience,text)
+      SELECT DISTINCT NEW.kind||'.created.'||NEW.id,NEW.id,CAST(value AS INTEGER),'moderator',
+        ${publicationText}
+      FROM json_each((SELECT value FROM settings WHERE key='moderator_ids'))
+      WHERE CAST(value AS INTEGER) NOT IN (${admins});
   END`,
   `CREATE TRIGGER IF NOT EXISTS comment_insert_guard BEFORE INSERT ON suggestion_comments BEGIN
     SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM suggestions WHERE id=NEW.suggestion_id AND deleted_at IS NULL)
