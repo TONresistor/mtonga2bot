@@ -258,6 +258,14 @@ export function MTonga({
             </button>
           )}
         </form>
+        <button
+          type="button"
+          className="mtonga-create-button"
+          aria-label={t('mtonga_contribute')}
+          onClick={() => openSuggestionForm('choose')}
+        >
+          +
+        </button>
 
         <FeedTabs kind={kind} onChange={selectKind} active={active} />
       </div>

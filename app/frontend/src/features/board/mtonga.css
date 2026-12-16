@@ -100,6 +100,9 @@
 }
 
 .mtonga-feed-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 46px;
+  column-gap: 8px;
   position: sticky;
   top: var(--app-safe-top);
   z-index: 20;
@@ -108,10 +111,24 @@
   background: var(--secondary-bg);
 }
 .mtonga-feed-header .mtonga-search {
+  min-height: 46px;
   border-radius: 12px;
   background: color-mix(in srgb, var(--text) 5%, var(--secondary-bg));
 }
-.mtonga-tabs-wrap { position: relative; }
+.mtonga-create-button {
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: var(--mtonga-suggestion-color);
+  color: #fff;
+  font-size: 32px;
+  line-height: 1;
+  padding-bottom: 3px;
+}
+.mtonga-tabs-wrap {
+  position: relative;
+  grid-column: 1 / -1;
+}
 .mtonga-tabs {
   position: relative;
   display: flex;
