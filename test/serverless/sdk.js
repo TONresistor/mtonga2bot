@@ -99,3 +99,16 @@ export const api = new Proxy(
 export function overrideAPI(overrides) {
   apiOverride = overrides;
 }
+
+export const kv = {
+  async get() {
+    return 'test-only';
+  },
+};
+export const fetch = Object.assign(
+  async (url, options) => {
+    if (!apiOverride.fetch) throw new Error('Unexpected external request');
+    return apiOverride.fetch(url, options);
+  },
+  { body: { json: (value) => JSON.stringify(value) } },
+);

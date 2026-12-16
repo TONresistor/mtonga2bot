@@ -1,4 +1,4 @@
-import { db } from 'sdk';
+import { db, tasks } from 'sdk';
 import { canModerate } from '../config.js';
 import { positiveID, text, reject, databaseError } from '../validation.js';
 import { contentInput, kind } from './validation.js';
@@ -20,6 +20,11 @@ export async function createContent(input, { user }) {
     );
   } catch (error) {
     databaseError(error);
+  }
+  try {
+    await tasks.enqueue('translateCard', { id: result.rows[0].id });
+  } catch {
+    console.error('Translation queued for scheduled recovery');
   }
   await invalidateFeed();
   return {

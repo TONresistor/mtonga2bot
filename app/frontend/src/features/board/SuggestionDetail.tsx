@@ -11,6 +11,7 @@ import {
   deleteComment as removeComment,
   createIssueComment,
   createSuggestionComment,
+  localizedCard,
   type ContentDetail,
   setIssueSubscription,
   setSuggestionSubscription,
@@ -368,7 +369,26 @@ export function SuggestionDetail({
     window.requestAnimationFrame(() => commentRef.current?.focus())
   }, [])
 
-  const suggestion = data?.content ?? preview
+  const original = data?.content ?? preview
+  const translations = original?.translations ?? preview?.translations
+  const suggestion = original
+    ? localizedCard({ ...original, translations }, lang)
+    : undefined
+  const waitingForTranslation = !!data && !translations
+  useEffect(() => {
+    if (!waitingForTranslation) return
+    const timers = [3000, 8000, 20000].map((delay) =>
+      window.setTimeout(() => {
+        if (!document.hidden) void detail.refreshTranslation()
+      }, delay),
+    )
+    return () => timers.forEach((timer) => window.clearTimeout(timer))
+  }, [detail, waitingForTranslation])
+  useEffect(() => {
+    if (translations && preview && !preview.translations) {
+      onChanged((item) => ({ ...item, translations }))
+    }
+  }, [translations, preview, onChanged])
   const subscribed = suggestion?.subscribed ?? false
   const author = suggestion
     ? suggestion.author_handle

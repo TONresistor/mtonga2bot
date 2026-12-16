@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/@tgcloud/cli/schema/tgcloud.json",
   "schedules": {
+    "translation-recovery": { "task": "translateCard", "cron": "*/5 * * * *" },
     "notification-recovery": { "task": "notifications", "cron": "*/5 * * * *" }
   },
   "static": {

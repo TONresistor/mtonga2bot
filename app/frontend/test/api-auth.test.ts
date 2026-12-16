@@ -6,6 +6,8 @@ import {
   createSuggestionComment,
   fetchAvatar,
   listContent,
+  localizedCard,
+  type BoardContent,
   preloadFeed,
   takePreloadedFeed,
 } from '../src/api/index.js'
@@ -274,4 +276,20 @@ test('avatars from the same discussion share a batch', async () => {
   })
   await Promise.all([fetchAvatar('issue:12:10'), fetchAvatar('issue:12:11')])
   assert.equal(calls, 1)
+})
+
+test('Russian cards use Russian and all other locales use English without changing the original', () => {
+  const item = {
+    kind: 'issue',
+    title: 'Original',
+    problem: 'Problème',
+    translations: {
+      en: { title: 'Title', problem: 'Problem' },
+      ru: { title: 'Заголовок', problem: 'Проблема' },
+    },
+  } as BoardContent
+  assert.equal(localizedCard(item, 'ru').title, 'Заголовок')
+  for (const lang of ['en', 'zh', 'fr'])
+    assert.equal(localizedCard(item, lang).title, 'Title')
+  assert.equal(item.title, 'Original')
 })

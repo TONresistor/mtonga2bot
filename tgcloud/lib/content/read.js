@@ -24,6 +24,7 @@ export function contentDTO(row) {
     author_handle: row.author_handle,
     kind: row.kind,
     title: row.title,
+    ...(row.translations && { translations: JSON.parse(row.translations) }),
     body: row.body,
     what_we_want: row.what_we_want,
     problem: row.issue_description,
@@ -131,7 +132,7 @@ export async function listContent(input, { user }) {
     ':q_normalized': search.toLowerCase(),
   };
   const filter = `s.deleted_at IS NULL AND (:kind='all' OR s.kind=:kind) AND (:author=0 OR s.author_dev_id=:author)
-    AND (:q='' OR instr(s.title_search,:q_normalized)>0 OR instr(s.body_search,:q_normalized)>0)`;
+    AND (:q='' OR instr(s.title_search,:q_normalized)>0 OR instr(s.body_search,:q_normalized)>0 OR instr(s.translation_search,:q_normalized)>0)`;
   let after = '';
   if (input.cursor) {
     let cursor;

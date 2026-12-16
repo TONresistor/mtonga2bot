@@ -44,6 +44,14 @@ export type SuggestionTag =
   | 'foundation'
   | 'fragment'
 
+type CardTranslation = {
+  title: string
+  problem?: string
+  what_we_want?: string
+  why_it_matters?: string
+  how_to_achieve?: string
+}
+
 export type Suggestion = {
   id: number
   author_id: number
@@ -51,6 +59,7 @@ export type Suggestion = {
   author_handle?: string
   kind: 'suggestion'
   title: string
+  translations?: Record<'en' | 'ru', CardTranslation>
   body: string
   what_we_want: string
   why_it_matters: string
@@ -74,6 +83,7 @@ export type Issue = {
   author_handle?: string
   kind: 'issue'
   title: string
+  translations?: Record<'en' | 'ru', CardTranslation>
   body: string
   problem: string
   why_it_matters: string

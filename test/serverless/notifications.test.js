@@ -26,6 +26,7 @@ beforeEach(async () => {
   reset(schema);
   await setup({ config });
   await create(input, { initData: { user: { id: 42, first_name: 'Author' } } });
+  assert.equal(queued.shift()?.name, 'translateCard');
 });
 test('overlapping invocations claim and send a delivery only once', async () => {
   await Promise.all([drain(config), drain(config)]);

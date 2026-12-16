@@ -13,6 +13,31 @@ import type {
   SuggestionTag,
 } from './types'
 
+export function localizedCard(
+  item: BoardContent,
+  language: string,
+): BoardContent {
+  const translation = item.translations?.[language === 'ru' ? 'ru' : 'en']
+  if (!translation) return item
+  const title = translation.title
+  const why_it_matters = translation.why_it_matters ?? item.why_it_matters
+  if (item.kind === 'issue') {
+    return {
+      ...item,
+      title,
+      why_it_matters,
+      problem: translation.problem ?? item.problem,
+    }
+  }
+  return {
+    ...item,
+    title,
+    why_it_matters,
+    what_we_want: translation.what_we_want ?? item.what_we_want,
+    how_to_achieve: translation.how_to_achieve ?? item.how_to_achieve,
+  }
+}
+
 const PAGE_SIZE = 20
 
 let firstPage: { request: Promise<ContentPage>; expires: number } | undefined
@@ -168,6 +193,12 @@ function createDetail(kind: ContentKind, id: number) {
     kind,
     id,
     load,
+    refreshTranslation() {
+      if (snapshot.data && !snapshot.data.content.translations) {
+        freshUntil = 0
+        return load()
+      }
+    },
     getSnapshot: () => snapshot,
     subscribe(notify: () => void) {
       listeners.add(notify)
@@ -464,7 +495,7 @@ function createFeed(
 
 export function createFeedCache(viewer: number) {
   const entries = new Map<string, ReturnType<typeof createFeed>>()
-  const prefix = 'v1:' + viewer + ':'
+  const prefix = 'v2:' + viewer + ':'
   return {
     get(kind: ContentFilter, sort: SuggestionSort, search: string) {
       const key = prefix + kind + ':' + sort + ':' + search

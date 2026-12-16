@@ -1,11 +1,11 @@
 import { memo } from 'react'
-import type { BoardContent } from '../../api/index'
+import { localizedCard, type BoardContent } from '../../api/index'
 import { TelegramIcon } from '../../components/TelegramIcon'
 import { useT } from '../../i18n/index'
 import { suggestionTagDefinition } from './suggestion-tags'
 
 export const SuggestionCard = memo(function SuggestionCard({
-  suggestion,
+  suggestion: original,
   onOpen,
   guideTarget = false,
 }: {
@@ -14,6 +14,7 @@ export const SuggestionCard = memo(function SuggestionCard({
   guideTarget?: boolean
 }) {
   const { t, lang } = useT()
+  const suggestion = localizedCard(original, lang)
   const author = suggestion.author_handle
     ? `@${suggestion.author_handle}`
     : suggestion.author_name
@@ -33,7 +34,7 @@ export const SuggestionCard = memo(function SuggestionCard({
       className="suggestion-card"
       type="button"
       data-guide-tour={guideTarget ? 'card' : undefined}
-      onClick={() => onOpen(suggestion)}
+      onClick={() => onOpen(original)}
     >
       <span
         className={`suggestion-card__mark suggestion-card__mark--${suggestion.kind}`}

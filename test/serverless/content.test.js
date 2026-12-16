@@ -11,6 +11,7 @@ import list from '../../tgcloud/endpoints/listContent.js';
 import vote from '../../tgcloud/endpoints/voteContent.js';
 import subscribe from '../../tgcloud/endpoints/subscribeContent.js';
 import init from '../../tgcloud/endpoints/init.js';
+import translateCard from '../../tgcloud/tasks/translateCard.js';
 import avatar from '../../tgcloud/endpoints/getAvatar.js';
 
 const ctx = (id = 42) => ({
@@ -292,6 +293,47 @@ test('comment retry reconciles a lost response and batch avatars exclude nonpart
     ctx(45),
   );
   assert.deepEqual(Object.keys(photos).sort(), ['u42', 'u43']);
+});
+
+test('a card is translated once and both versions remain searchable', async () => {
+  const { suggestion } = await create(input, ctx());
+  let calls = 0;
+  overrideAPI({
+    fetch: async (_url, options) => {
+      calls++;
+      const source = JSON.parse(JSON.parse(options.body).messages[1].content);
+      assert.deepEqual(Object.keys(source).sort(), [
+        'how_to_achieve',
+        'title',
+        'what_we_want',
+        'why_it_matters',
+      ]);
+      const content = JSON.stringify({
+        en: source,
+        ru: { ...source, title: 'Предложение', why_it_matters: 'Причина' },
+      });
+      return {
+        ok: true,
+        json: async () => ({
+          choices: [{ finish_reason: 'stop', message: { content } }],
+        }),
+      };
+    },
+  });
+  await Promise.all([
+    translateCard({ id: suggestion.id }),
+    translateCard({ id: suggestion.id }),
+  ]);
+  await translateCard({ id: suggestion.id });
+  const page = await list({ q: 'ПРИЧИНА' }, ctx());
+  assert.equal(page.total, 1);
+  assert.equal(page.items[0].translations.ru.title, 'Предложение');
+  assert.equal(page.items[0].title, input.title);
+  assert.equal(
+    (await list({}, ctx())).items[0].translations.en.title,
+    input.title,
+  );
+  assert.equal(calls, 1);
 });
 
 test('startup drops unavailable card links and preserves valid targets', async () => {
