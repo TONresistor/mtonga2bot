@@ -6,6 +6,12 @@ function telegramUsername(value: string | undefined, fallback: string): string {
   return username
 }
 
+const group = import.meta.env?.VITE_GROUP_USERNAME?.trim()
+const groupPath =
+  group && /^\+[a-zA-Z0-9_-]+$/.test(group)
+    ? group
+    : telegramUsername(group, 'resistanceforum')
+
 export const appConfig = {
   botUsername: telegramUsername(
     import.meta.env?.VITE_BOT_USERNAME,
@@ -15,14 +21,10 @@ export const appConfig = {
     import.meta.env?.VITE_SUPPORT_USERNAME,
     'zkproof',
   ),
-  groupUsername: telegramUsername(
-    import.meta.env?.VITE_GROUP_USERNAME,
-    'resistanceforum',
-  ),
 }
 
 export const telegramLinks = {
   miniApp: `https://t.me/${appConfig.botUsername}?startapp`,
   support: `https://t.me/${appConfig.supportUsername}`,
-  group: `https://t.me/${appConfig.groupUsername}`,
+  group: `https://t.me/${groupPath}`,
 }

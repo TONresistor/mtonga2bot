@@ -4,6 +4,21 @@
   gap: 16px;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .profile > .profile__head,
+  .profile > .section-card {
+    animation: profile-enter 160ms ease-out backwards;
+  }
+  .profile > .section-card:nth-of-type(1) { animation-delay: 15ms; }
+  .profile > .section-card:nth-of-type(2) { animation-delay: 30ms; }
+  .profile > .section-card:nth-of-type(3) { animation-delay: 45ms; }
+
+  @keyframes profile-enter {
+    from { opacity: 0.65; transform: translateY(3px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
+
 .profile__head {
   display: flex;
   flex-direction: column;

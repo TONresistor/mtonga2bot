@@ -13,10 +13,10 @@ import './ProfilePage.css'
 const SUPPORT_URL = telegramLinks.support
 const GROUPCHAT_URL = telegramLinks.group
 
-const LANG_NAMES: Record<Lang, string> = {
-  en: 'English',
-  ru: 'Русский',
-  zh: '简体中文',
+const LANGUAGES: Record<Lang, { name: string; flag: string }> = {
+  en: { name: 'English', flag: '🇬🇧' },
+  ru: { name: 'Русский', flag: '🇷🇺' },
+  zh: { name: '简体中文', flag: '🇨🇳' },
 }
 
 type OpenSheet = null | 'lang' | 'experimental'
@@ -82,7 +82,7 @@ export function ProfilePage({
           icon={<IconLanguage />}
           tint="blue"
           label={t('profile_lang')}
-          value={LANG_NAMES[lang]}
+          value={LANGUAGES[lang].name}
           onClick={() => setSheet('lang')}
         />
         <Row
@@ -171,7 +171,7 @@ export function ProfilePage({
       {sheet === 'lang' && (
         <Sheet title={t('profile_lang_title')} onClose={() => setSheet(null)}>
           <div className="opt-list">
-            {(Object.keys(LANG_NAMES) as Lang[]).map((l) => (
+            {(Object.keys(LANGUAGES) as Lang[]).map((l) => (
               <button
                 key={l}
                 className="opt"
@@ -181,7 +181,10 @@ export function ProfilePage({
                   setSheet(null)
                 }}
               >
-                <span>{LANG_NAMES[l]}</span>
+                <span className="opt__label">
+                  <span aria-hidden="true">{LANGUAGES[l].flag}</span>
+                  {LANGUAGES[l].name}
+                </span>
                 {lang === l && (
                   <span className="opt__check">
                     <IconCheck />

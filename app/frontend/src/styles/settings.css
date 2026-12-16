@@ -185,6 +185,11 @@
 .opt:active {
   opacity: 0.5;
 }
+.opt__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
 .opt__check {
   display: inline-flex;
   color: var(--link);
