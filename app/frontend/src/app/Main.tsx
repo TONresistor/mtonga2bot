@@ -1,4 +1,12 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type { WebAppUser } from '../api/index'
 import { Avatar } from '../components/Avatar'
 import { BottomNav, type NavItem } from '../components/BottomNav'
@@ -7,9 +15,14 @@ import { MTonga } from '../features/board/MTonga'
 import type { ContentTarget } from '../features/board/suggestion-links'
 import { NotificationAccessProvider } from '../features/notifications/NotificationAccess'
 import { ProfilePage } from '../features/profile/ProfilePage'
-import { WizardGuideTour } from '../features/guide-tour/WizardGuideTour'
 import { useT, type Lang } from '../i18n/index'
 import { useExperimentalFeatures } from './experimental-features'
+
+const WizardGuideTour = lazy(() =>
+  import('../features/guide-tour/WizardGuideTour').then((module) => ({
+    default: module.WizardGuideTour,
+  })),
+)
 
 type TabId = 'mtonga' | 'profile'
 
@@ -109,7 +122,9 @@ export function Main({
           }}
         />
         {guideTourOpen && (
-          <WizardGuideTour onClose={() => setGuideTourOpen(false)} />
+          <Suspense fallback={null}>
+            <WizardGuideTour onClose={() => setGuideTourOpen(false)} />
+          </Suspense>
         )}
       </div>
     </NotificationAccessProvider>

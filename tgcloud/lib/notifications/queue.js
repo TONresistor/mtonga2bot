@@ -1,7 +1,7 @@
 import { db, api } from 'sdk';
 import { isAdmin, miniAppURL } from '../config.js';
 
-// No timers or background promises. A caller awaits one small bounded batch.
+// Each task or manual recovery runs one bounded batch.
 // The DB is the source of truth; a lease prevents overlapping invocations from
 // claiming the same delivery. Bot API delivery remains at-least-once on crashes.
 export async function drain(config, { limit = 8, budgetMs = 4000 } = {}) {

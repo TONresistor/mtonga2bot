@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import {
   listContent,
+  PAGE_SIZE,
+  takePreloadedFeed,
   type BoardContent,
   type ContentFilter,
   type ContentKind,
@@ -12,13 +14,21 @@ import { MTongaFlag } from '../../components/MTongaFlag'
 import { useT } from '../../i18n/index'
 import { FeedTabs } from './FeedTabs'
 import { SuggestionCard } from './SuggestionCard'
-import { SuggestionDetail } from './SuggestionDetail'
-import { SuggestionWizard } from './SuggestionWizard'
 import { contributionPromptMode } from './contribution-prompt'
 import './mtonga.css'
 import type { ContentTarget } from './suggestion-links'
 
-const PAGE_SIZE = 20
+const SuggestionDetail = lazy(() =>
+  import('./SuggestionDetail').then((module) => ({
+    default: module.SuggestionDetail,
+  })),
+)
+
+const SuggestionWizard = lazy(() =>
+  import('./SuggestionWizard').then((module) => ({
+    default: module.SuggestionWizard,
+  })),
+)
 
 export function MTonga({
   active,
@@ -80,9 +90,18 @@ export function MTonga({
     setLoadingMore(false)
     setError('')
     setLoadMoreError('')
-    listContent(kind, sort, search, PAGE_SIZE, '', controller.signal)
+    const preloaded = generation === 1 ? takePreloadedFeed() : undefined
+    const request =
+      kind === 'all' && preloaded
+        ? preloaded
+        : listContent(kind, sort, search, PAGE_SIZE, '', controller.signal)
+    request
       .then((result) => {
-        if (generation !== requestGeneration.current) return
+        if (
+          controller.signal.aborted ||
+          generation !== requestGeneration.current
+        )
+          return
         setSuggestions(result.items)
         setTotals(result.totals)
         setNextCursor(result.next_cursor ?? null)
@@ -182,6 +201,7 @@ export function MTonga({
     })
   }
 
+  const initialLoad = loading && suggestions.length === 0
   const promptMode = contributionPromptMode({
     query,
     search,
@@ -217,7 +237,9 @@ export function MTonga({
   return (
     <div className="mtonga" ref={boardRef}>
       <header className="mtonga__hero">
-        <MTongaFlag />
+        <MTongaFlag
+          hidden={!active || creating !== null || selected !== null}
+        />
         <div className="mtonga__brand">
           <h1 className="mtonga__title">MTONGA</h1>
           <span className="mtonga__kicker">MAKE TON GREAT AGAIN</span>
@@ -271,22 +293,26 @@ export function MTonga({
       </div>
 
       <div className="mtonga-feed-toolbar">
-        <h2>
-          {t(
-            mixedFeed
-              ? 'mtonga_cards_count'
-              : kind === 'issue'
-                ? 'issue_count'
-                : 'mtonga_count',
-            {
-              count: mixedFeed
-                ? totals.issues + totals.suggestions
+        {initialLoad ? (
+          <span className="count-skeleton" aria-hidden="true" />
+        ) : (
+          <h2>
+            {t(
+              mixedFeed
+                ? 'mtonga_cards_count'
                 : kind === 'issue'
-                  ? totals.issues
-                  : totals.suggestions,
-            },
-          )}
-        </h2>
+                  ? 'issue_count'
+                  : 'mtonga_count',
+              {
+                count: mixedFeed
+                  ? totals.issues + totals.suggestions
+                  : kind === 'issue'
+                    ? totals.issues
+                    : totals.suggestions,
+              },
+            )}
+          </h2>
+        )}
         <label className="mtonga-sort-dropdown">
           <span aria-hidden="true">↑↓</span>
           <select
@@ -318,10 +344,13 @@ export function MTonga({
             {t('mtonga_retry')}
           </button>
         </div>
-      ) : loading && suggestions.length === 0 ? (
-        <p className="mtonga-state muted">
-          {t(kind === 'issue' ? 'issue_loading' : 'mtonga_loading')}
-        </p>
+      ) : initialLoad ? (
+        <div className="feed-skeleton" role="status" aria-label={t('loading')}>
+          <i />
+          <i />
+          <i />
+          <i />
+        </div>
       ) : suggestions.length === 0 ? (
         <div className="mtonga-state mtonga-state--empty">
           <h3>
@@ -394,29 +423,66 @@ export function MTonga({
       )}
 
       {creating && (
-        <SuggestionWizard
-          user={user}
-          kind={creating === 'choose' ? undefined : creating}
-          onClose={() => setCreating(null)}
-          onCheckExisting={checkExistingContributions}
-          onCreated={(suggestion) => {
-            setCreating(null)
-            setSelected({ kind: suggestion.kind, id: suggestion.id })
-            refresh()
-          }}
-        />
+        <Suspense
+          fallback={
+            <div className="suggestion-detail">
+              <div className="suggestion-detail__scroll">
+                <div
+                  className="detail-skeleton"
+                  role="status"
+                  aria-label={t('loading')}
+                />
+              </div>
+            </div>
+          }
+        >
+          <SuggestionWizard
+            user={user}
+            kind={creating === 'choose' ? undefined : creating}
+            onClose={() => setCreating(null)}
+            onCheckExisting={checkExistingContributions}
+            onCreated={(suggestion) => {
+              setCreating(null)
+              setSelected({ kind: suggestion.kind, id: suggestion.id })
+              refresh()
+            }}
+          />
+        </Suspense>
       )}
 
       {selected !== null && (
-        <SuggestionDetail
-          user={user}
-          miniAppURL={miniAppURL}
-          adminModeEnabled={adminModeEnabled}
-          kind={selected.kind}
-          id={selected.id}
-          onClose={() => setSelected(null)}
-          onChanged={refresh}
-        />
+        <Suspense
+          fallback={
+            <div className="suggestion-detail">
+              <div className="suggestion-detail__scroll">
+                <div
+                  className="detail-skeleton"
+                  role="status"
+                  aria-label={t('loading')}
+                />
+              </div>
+            </div>
+          }
+        >
+          <SuggestionDetail
+            user={user}
+            miniAppURL={miniAppURL}
+            adminModeEnabled={adminModeEnabled}
+            kind={selected.kind}
+            id={selected.id}
+            onClose={() => setSelected(null)}
+            onDeleted={refresh}
+            onChanged={(update) => {
+              setSuggestions((items) =>
+                items.map((item) =>
+                  item.id === selected.id && item.kind === selected.kind
+                    ? update(item)
+                    : item,
+                ),
+              )
+            }}
+          />
+        </Suspense>
       )}
     </div>
   )

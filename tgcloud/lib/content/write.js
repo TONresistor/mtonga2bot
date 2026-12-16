@@ -2,7 +2,7 @@ import { db } from 'sdk';
 import { canModerate } from '../config.js';
 import { positiveID, text, reject, databaseError } from '../validation.js';
 import { contentInput, kind } from './validation.js';
-import { contentRow, contentDTO, commentsFor } from './read.js';
+import { contentRow, contentDTO, commentsFor, invalidateFeed } from './read.js';
 
 export async function createContent(input, { user }) {
   const data = contentInput(input);
@@ -21,6 +21,7 @@ export async function createContent(input, { user }) {
   } catch (error) {
     databaseError(error);
   }
+  await invalidateFeed();
   return {
     [data.kind]: contentDTO(
       await contentRow(data.kind, result.rows[0].id, user.id),
@@ -46,6 +47,7 @@ export async function voteContent(input, { user }) {
       databaseError(error);
     }
   }
+  await invalidateFeed();
   return {
     [input.kind]: contentDTO(await contentRow(input.kind, input.id, user.id)),
   };
@@ -102,6 +104,7 @@ export async function deleteContent(input, { user }) {
     { ':id': input.id, ':kind': input.kind, ':user': user.id },
   );
   if (!result.rows.length) reject('not found', 'NOT_FOUND');
+  await invalidateFeed();
   return { ok: true };
 }
 export async function deleteComment(input, { user, config }) {

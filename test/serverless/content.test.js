@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, beforeEach } from 'node:test';
 import * as schema from '../../tgcloud/schema.js';
-import { reset, db, sqlite, api } from './sdk.js';
+import { reset, db, sqlite, api, cache, overrideAPI } from './sdk.js';
 import setup from '../../tgcloud/lib/database/setup.js';
 import create from '../../tgcloud/endpoints/createContent.js';
 import comment from '../../tgcloud/endpoints/createComment.js';
@@ -43,6 +43,20 @@ test('identity and admin authorization come only from verified context', async (
     /forbidden/,
   );
   assert.equal((await init({}, ctx(99))).is_admin, true);
+});
+test('repeated authentication only writes changed user data', async () => {
+  const context = ctx();
+  await init({}, context);
+  const changes = () => sqlite.prepare('SELECT total_changes() AS n').get().n;
+  const before = changes();
+  await init({}, context);
+  assert.equal(changes(), before);
+  context.initData.user.first_name = 'Updated';
+  await init({}, context);
+  assert.equal(
+    (await db.get('SELECT first_name FROM devs WHERE id=42')).first_name,
+    'Updated',
+  );
 });
 test('test SDK rejects Telegram methods that are not implemented', async () => {
   await assert.rejects(
@@ -217,4 +231,48 @@ test('Russian search remains case-insensitive with SQLite', async () => {
     list({ kind: 'all', cursor: 'null' }, ctx()),
     /invalid cursor/,
   );
+});
+
+test('cached ranking keeps votes and subscriptions private and reflects writes', async () => {
+  const { suggestion } = await create(input, ctx());
+  const target = { kind: 'suggestion', id: suggestion.id };
+  await vote({ ...target, value: 1 }, ctx());
+  const own = await list({}, ctx());
+  assert.equal(own.items[0].user_vote, 1);
+  assert.equal(own.items[0].subscribed, true);
+  const ranking = await cache.get('feed:rating:v1');
+  assert.deepEqual(Object.keys(ranking.items[0]).sort(), [
+    'downvotes',
+    'id',
+    'score',
+    'upvotes',
+  ]);
+  const other = await list({}, ctx(43));
+  assert.equal(other.items[0].user_vote, 0);
+  assert.equal(other.items[0].subscribed, false);
+  await subscribe({ ...target, subscribed: true }, ctx(43));
+  await comment({ ...target, body: 'Hello' }, ctx(43));
+  const updated = await list({}, ctx(43));
+  assert.equal(updated.items[0].subscribed, true);
+  assert.equal(updated.items[0].comment_count, 1);
+  await vote({ ...target, value: -1 }, ctx(43));
+  assert.equal((await list({}, ctx())).items[0].score, 0);
+  await remove(target, ctx(99));
+  assert.equal((await list({}, ctx())).total, 0);
+});
+test('avatar hits still require a visible participant', async () => {
+  let downloads = 0;
+  overrideAPI({
+    getFileContent: async () => {
+      downloads++;
+      return new Uint8Array([1, 2, 3]);
+    },
+  });
+  const { suggestion } = await create(input, ctx());
+  const target = { kind: 'suggestion', content_id: suggestion.id, user_id: 42 };
+  await avatar(target, ctx(43));
+  await avatar(target, ctx(44));
+  assert.equal(downloads, 1);
+  await remove({ kind: 'suggestion', id: suggestion.id }, ctx(99));
+  await assert.rejects(avatar(target, ctx(44)), /not found/);
 });

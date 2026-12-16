@@ -1,3 +1,6 @@
+import { postInit } from './api/auth'
+import { preloadFeed } from './api/content'
+import { getCloudItem, LANG_KEY, ONBOARDED_KEY } from './telegram/cloud-storage'
 import { createRoot } from 'react-dom/client'
 import './styles.css'
 import './features/entry/TelegramEntry.css'
@@ -12,6 +15,8 @@ if (tg) {
   tg.expand()
   try {
     tg.setHeaderColor?.('bg_color')
+    if (tg.initData && tg.isVersionAtLeast('8.0') && tg.isFullscreen)
+      tg.exitFullscreen?.()
   } catch {}
 }
 
@@ -38,9 +43,16 @@ if (!tg?.initData) {
     })
     .catch(showLoadError)
 } else {
-  void import('./app/App')
-    .then(({ App }) => {
-      root.render(<App />)
+  const app = import('./app/App')
+  const session = postInit()
+  const onboarded = getCloudItem(ONBOARDED_KEY).catch(() => null)
+  const language = getCloudItem(LANG_KEY).catch(() => null)
+  preloadFeed()
+  void Promise.all([app, session])
+    .then(([{ App }, result]) => {
+      root.render(
+        <App session={result} onboarded={onboarded} language={language} />,
+      )
     })
     .catch(showLoadError)
 }

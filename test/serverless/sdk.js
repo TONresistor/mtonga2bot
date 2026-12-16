@@ -2,7 +2,32 @@ import { DatabaseSync } from 'node:sqlite';
 export let sqlite;
 export let sent = [];
 export let apiOverride = {};
+const cached = new Map();
+export const cache = {
+  async get(key) {
+    return cached.get(key) ?? null;
+  },
+  async set(key, value) {
+    cached.set(key, structuredClone(value));
+    return true;
+  },
+  async compareAndSwap(key, expected, value) {
+    const current = cached.get(key) ?? null;
+    if (JSON.stringify(current) !== JSON.stringify(expected))
+      return { ok: false, value: current };
+    cached.set(key, structuredClone(value));
+    return { ok: true, value };
+  },
+};
+export const queued = [];
+export const tasks = {
+  async enqueue(name, input = {}, options = {}) {
+    queued.push({ name, input, options });
+  },
+};
 export function reset(schema) {
+  cached.clear();
+  queued.length = 0;
   sqlite?.close();
   sqlite = new DatabaseSync(':memory:');
   sent = [];

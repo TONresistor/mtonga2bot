@@ -13,6 +13,24 @@ import type {
   SuggestionTag,
 } from './types'
 
+export const PAGE_SIZE = 20
+
+let firstPage: { request: Promise<ContentPage>; expires: number } | undefined
+
+export function preloadFeed() {
+  const request = listContent('all', 'rating', '', PAGE_SIZE)
+  firstPage = { request, expires: Date.now() + 15_000 }
+  request.catch(() => {
+    if (firstPage?.request === request) firstPage = undefined
+  })
+}
+
+export function takePreloadedFeed() {
+  const page = firstPage
+  firstPage = undefined
+  return page && page.expires > Date.now() ? page.request : undefined
+}
+
 function listSuggestions(
   sort: SuggestionSort,
   query = '',

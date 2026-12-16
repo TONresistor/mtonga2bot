@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { test, beforeEach } from 'node:test';
 import * as schema from '../../tgcloud/schema.js';
-import { reset, db, sent, overrideAPI } from './sdk.js';
+import { reset, db, sent, overrideAPI, queued } from './sdk.js';
 import setup from '../../tgcloud/lib/database/setup.js';
 import create from '../../tgcloud/endpoints/createContent.js';
 import init from '../../tgcloud/endpoints/init.js';
+import notifications from '../../tgcloud/tasks/notifications.js';
+import comment from '../../tgcloud/endpoints/createComment.js';
+import list from '../../tgcloud/endpoints/listContent.js';
 import { drain } from '../../tgcloud/lib/notifications/queue.js';
 const input = {
   kind: 'suggestion',
@@ -107,4 +110,37 @@ test('blocked bot recipients become dead without an endless retry loop', async (
       .bot_write_allowed,
     0,
   );
+});
+
+test('writes enqueue delivery and reads never wait for the Bot API', async () => {
+  await setup({ config: { ...config, notification_mode: 'interactions' } });
+  const context = { initData: { user: { id: 43, first_name: 'Reader' } } };
+  const page = await list({}, context);
+  assert.equal(queued.length, 0);
+  await comment(
+    { kind: 'suggestion', id: page.items[0].id, body: 'Hello' },
+    context,
+  );
+  assert.equal(sent.length, 0);
+  assert.equal(queued.length, 1);
+  assert.equal(queued[0].name, 'notifications');
+  await notifications();
+  assert.equal(sent.length, 1);
+  assert.ok(queued.at(-1).options.delay >= 1);
+});
+test('background delivery respects retry_after and external mode', async () => {
+  await notifications();
+  assert.equal(sent.length, 0);
+  await setup({ config: { ...config, notification_mode: 'interactions' } });
+  overrideAPI({
+    sendMessage: async () => {
+      throw Object.assign(new Error('Slow down'), {
+        code: 429,
+        parameters: { retry_after: 60 },
+      });
+    },
+  });
+  await notifications();
+  assert.equal(queued.length, 1);
+  assert.equal(queued[0].options.delay, 60);
 });

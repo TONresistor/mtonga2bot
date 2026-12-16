@@ -7,8 +7,10 @@ const mtongaAnimation = () => import('../assets/lotties/mtonga.json')
 
 export function MTongaFlag({
   className = 'mtonga__flag',
+  hidden = false,
 }: {
   className?: string
+  hidden?: boolean
 }) {
   const [animation, setAnimation] = useState<object | null>(null)
 
@@ -23,7 +25,7 @@ export function MTongaFlag({
   }, [])
 
   return (
-    <div className={className} aria-hidden="true">
+    <div className={className} hidden={hidden} aria-hidden="true">
       {animation && (
         <Suspense fallback={null}>
           <Lottie data={animation} />

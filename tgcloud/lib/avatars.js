@@ -1,6 +1,6 @@
-import { db, api } from 'sdk';
+import { db, api, cache } from 'sdk';
 import { positiveID, reject } from './validation.js';
-import { contentRow } from './content/read.js';
+import { kind } from './content/validation.js';
 
 const alphabet =
   'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -22,19 +22,29 @@ function encodeBase64(bytes) {
 export async function getAvatar(input, { user }) {
   const id = input.user_id == null ? user.id : positiveID(input.user_id);
   if (id !== user.id) {
-    await contentRow(input.kind, input.content_id, user.id);
     const participant = await db.get(
-      `SELECT 1 AS found FROM suggestions WHERE id=:content AND author_dev_id=:user AND deleted_at IS NULL
-      UNION SELECT 1 FROM suggestion_comments WHERE suggestion_id=:content AND author_dev_id=:user AND deleted_at IS NULL`,
-      { ':content': input.content_id, ':user': id },
+      `SELECT 1 FROM suggestions s WHERE s.id=:content AND s.kind=:kind AND s.deleted_at IS NULL
+       AND (s.author_dev_id=:user OR EXISTS(SELECT 1 FROM suggestion_comments c
+         WHERE c.suggestion_id=s.id AND c.author_dev_id=:user AND c.deleted_at IS NULL))`,
+      {
+        ':content': positiveID(input.content_id),
+        ':kind': kind(input.kind),
+        ':user': id,
+      },
     );
     if (!participant) reject('not found', 'NOT_FOUND');
   }
+  const key = 'avatar:v1:' + id;
+  const cached = await cache.get(key).catch(() => null);
+  if (cached) return cached;
   const photos = await api.getUserProfilePhotos({ user_id: id, limit: 1 });
   const sizes = photos.photos?.[0];
   if (!sizes?.length) reject('no photo', 'NOT_FOUND');
   // Use Telegram's small profile rendition to bound JSON payload size.
   const bytes = await api.getFileContent(sizes[0].file_id);
   if (bytes.length > 256 * 1024) reject('photo is too large');
-  return { base64: encodeBase64(bytes), content_type: 'image/jpeg' };
+  const photo = { base64: encodeBase64(bytes), content_type: 'image/jpeg' };
+  if (photo.base64.length <= 64000)
+    await cache.set(key, photo, { ttl: 300 }).catch(() => {});
+  return photo;
 }

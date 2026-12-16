@@ -8,6 +8,7 @@
         "tgcloud/schema.js",
         "tgcloud/endpoints/*.js",
         "tgcloud/handlers/*.js",
+        "tgcloud/tasks/*.js",
         "tgcloud/lib/database/setup.js",
         "tgcloud/lib/database/status.js",
         "tgcloud/lib/notifications/resume.js",

@@ -1,5 +1,8 @@
 {
   "$schema": "./node_modules/@tgcloud/cli/schema/tgcloud.json",
+  "schedules": {
+    "notification-recovery": { "task": "notifications", "cron": "*/5 * * * *" }
+  },
   "static": {
     "source": "app/frontend/dist",
     "spa": true,

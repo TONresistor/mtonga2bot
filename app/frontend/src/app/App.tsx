@@ -8,13 +8,16 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { postInit, type WebAppUser } from '../api/index'
-import {
-  contentTargetFromStartParam,
-  type ContentTarget,
-} from '../features/board/suggestion-links'
+import type { InitResponse } from '../api/types'
+import { contentTargetFromStartParam } from '../features/board/suggestion-links'
 import { I18nProvider, resolveLang, translator, type Lang } from '../i18n/index'
-import { getCloudItem, setCloudItem } from '../telegram/cloud-storage'
+import {
+  cachedPreference,
+  rememberPreference,
+  setCloudItem,
+  LANG_KEY,
+  ONBOARDED_KEY,
+} from '../telegram/cloud-storage'
 import { AppErrorBoundary } from './ErrorBoundary'
 import { Main } from './Main'
 import { readWelcomeReplay } from './experimental-features'
@@ -25,166 +28,81 @@ const Onboarding = lazy(() =>
   })),
 )
 
-const ONBOARDED_KEY = 'onboarded_mtonga_v1'
-const LANG_KEY = 'lang'
+function preferredLanguage(saved: string | null, userLanguage?: string): Lang {
+  return saved === 'en' || saved === 'ru' || saved === 'zh'
+    ? saved
+    : resolveLang(userLanguage)
+}
 
-type State =
-  | { status: 'loading' }
-  | { status: 'error'; message: string }
-  | {
-      status: 'onboarding'
-      user: WebAppUser
-      miniAppURL: string
-      isAdmin: boolean
-    }
-  | {
-      status: 'main'
-      user: WebAppUser
-      miniAppURL: string
-      isAdmin: boolean
-      initialContent: ContentTarget | null
-    }
-
-export function App() {
-  const [state, setState] = useState<State>({ status: 'loading' })
-
-  const [lang, setLang] = useState<Lang>(() => resolveLang(navigator.language))
+export function App({
+  session,
+  onboarded,
+  language,
+}: {
+  session: InitResponse
+  onboarded: Promise<string | null>
+  language: Promise<string | null>
+}) {
+  const { user } = session
+  const initialContent = useMemo(
+    () => contentTargetFromStartParam(session.start_param),
+    [session.start_param],
+  )
+  const [showWelcome, setShowWelcome] = useState<boolean | null>(() => {
+    if (initialContent) return false
+    if (readWelcomeReplay(user.id)) return true
+    return cachedPreference(ONBOARDED_KEY, user.id) === '1' ? false : null
+  })
+  const [lang, setLang] = useState(() =>
+    preferredLanguage(cachedPreference(LANG_KEY, user.id), user.language_code),
+  )
   const t = useMemo(() => translator(lang), [lang])
-
-  // Avoid rerunning /api/init when the language changes.
-  const tRef = useRef(t)
-  tRef.current = t
-
-  const changeLang = useCallback((next: Lang) => {
-    setLang(next)
-    void setCloudItem(LANG_KEY, next)
-    window.Telegram?.WebApp?.HapticFeedback?.selectionChanged()
-  }, [])
+  const languageChanged = useRef(false)
 
   useEffect(() => {
-    const tg = window.Telegram?.WebApp
-    if (!tg) {
-      setState({
-        status: 'error',
-        message: tRef.current('err_open_in_telegram'),
-      })
-      return
-    }
-    tg.ready()
-    tg.expand()
+    void language.then((saved) => {
+      if (languageChanged.current) return
+      rememberPreference(LANG_KEY, user.id, saved)
+      setLang(preferredLanguage(saved, user.language_code))
+    })
+    void onboarded.then((value) => {
+      rememberPreference(ONBOARDED_KEY, user.id, value)
+      setShowWelcome((current) => current ?? value !== '1')
+    })
+  }, [language, onboarded, user.id, user.language_code])
 
-    try {
-      tg.setHeaderColor?.('bg_color')
-      if (tg.isVersionAtLeast('8.0') && tg.isFullscreen) {
-        tg.exitFullscreen?.()
-      }
-    } catch {}
-
-    if (!tg.initData) {
-      setState({ status: 'error', message: tRef.current('err_no_initdata') })
-      return
-    }
-
-    let cancelled = false
-    void Promise.all([
-      postInit(),
-      getCloudItem(ONBOARDED_KEY).catch(() => null),
-      getCloudItem(LANG_KEY).catch(() => null),
-    ])
-      .then(([result, onboarded, savedLang]) => {
-        if (cancelled) return
-        const verifiedUser = result.user
-        const initialContent = contentTargetFromStartParam(result.start_param)
-        const nextLang =
-          savedLang === 'en' || savedLang === 'ru' || savedLang === 'zh'
-            ? savedLang
-            : resolveLang(verifiedUser.language_code)
-        setLang(nextLang)
-        const replayWelcome = readWelcomeReplay(verifiedUser.id)
-        if (initialContent === null && (replayWelcome || onboarded !== '1')) {
-          setState({
-            status: 'onboarding',
-            user: verifiedUser,
-            miniAppURL: result.mini_app_url,
-            isAdmin: result.is_admin,
-          })
-          return
-        }
-        setState({
-          status: 'main',
-          user: verifiedUser,
-          miniAppURL: result.mini_app_url,
-          isAdmin: result.is_admin,
-          initialContent,
-        })
-      })
-      .catch((e: unknown) => {
-        if (cancelled) return
-        setState({
-          status: 'error',
-          message: e instanceof Error ? e.message : 'unknown error',
-        })
-      })
-
-    return () => {
-      cancelled = true
-    }
-  }, [])
+  const changeLang = useCallback(
+    (next: Lang) => {
+      languageChanged.current = true
+      setLang(next)
+      rememberPreference(LANG_KEY, user.id, next)
+      void setCloudItem(LANG_KEY, next)
+      window.Telegram?.WebApp?.HapticFeedback?.selectionChanged()
+    },
+    [user.id],
+  )
 
   const handleDone = useCallback(() => {
     window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success')
+    rememberPreference(ONBOARDED_KEY, user.id, '1')
     void setCloudItem(ONBOARDED_KEY, '1')
-    setState((s) =>
-      s.status === 'onboarding'
-        ? {
-            status: 'main',
-            user: s.user,
-            miniAppURL: s.miniAppURL,
-            isAdmin: s.isAdmin,
-            initialContent: null,
-          }
-        : s,
-    )
-  }, [])
+    setShowWelcome(false)
+  }, [user.id])
 
-  let content: ReactNode
-  if (state.status === 'loading') {
+  let content: ReactNode = null
+  if (showWelcome) {
     content = (
-      <main className="centered">
-        <p className="muted">{t('loading')}</p>
-      </main>
-    )
-  } else if (state.status === 'error') {
-    content = (
-      <main className="centered">
-        <div className="card">
-          <h2>⚠️ {t('error_title')}</h2>
-          <p className="error">{state.message}</p>
-          <button type="button" onClick={() => window.location.reload()}>
-            {t('mtonga_retry')}
-          </button>
-        </div>
-      </main>
-    )
-  } else if (state.status === 'onboarding') {
-    content = (
-      <Suspense
-        fallback={
-          <main className="centered">
-            <p className="muted">{t('loading')}</p>
-          </main>
-        }
-      >
+      <Suspense fallback={null}>
         <Onboarding onDone={handleDone} />
       </Suspense>
     )
-  } else {
+  } else if (showWelcome === false) {
     content = (
       <Main
-        user={state.user}
-        miniAppURL={state.miniAppURL}
-        isAdmin={state.isAdmin}
-        initialContent={state.initialContent}
+        user={user}
+        miniAppURL={session.mini_app_url}
+        isAdmin={session.is_admin}
+        initialContent={initialContent}
         onLanguageChange={changeLang}
       />
     )

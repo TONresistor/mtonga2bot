@@ -26,7 +26,10 @@ test('the MTONGA card is displayed without an experimental feature gate', () => 
     new URL('../src/features/profile/ProfilePage.tsx', import.meta.url),
     'utf8',
   )
-  assert.match(board, /<header className="mtonga__hero">\s*<MTongaFlag\s*\/>/)
+  assert.match(
+    board,
+    /<header className="mtonga__hero">\s*<MTongaFlag\s+hidden=\{!active \|\| creating !== null \|\| selected !== null\}\s*\/>/,
+  )
   assert.doesNotMatch(board, /showMtongaCard/)
   assert.doesNotMatch(flags, /mtonga-card|mtongaCard/)
   assert.doesNotMatch(

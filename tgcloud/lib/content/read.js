@@ -1,15 +1,18 @@
-import { db } from 'sdk';
+import { db, cache } from 'sdk';
 import { positiveID, reject, text } from '../validation.js';
 import { kind } from './validation.js';
 
-const projection = `SELECT s.*,d.first_name AS author_name,d.username AS author_handle,
+const feedKey = 'feed:rating:v1';
+
+const fields = `SELECT s.*,d.first_name AS author_name,d.username AS author_handle,
   COALESCE(v.upvotes,0) AS upvotes,COALESCE(v.downvotes,0) AS downvotes,
   COALESCE(v.score,0) AS score,
   (SELECT COUNT(*) FROM suggestion_comments c WHERE c.suggestion_id=s.id AND c.deleted_at IS NULL) AS comment_count,
   COALESCE((SELECT value FROM suggestion_votes WHERE suggestion_id=s.id AND dev_id=:viewer),0) AS user_vote,
   (s.author_dev_id=:viewer OR EXISTS(SELECT 1 FROM suggestion_subscriptions WHERE suggestion_id=s.id AND dev_id=:viewer)) AS subscribed
   FROM suggestions s JOIN devs d ON d.id=s.author_dev_id
-  LEFT JOIN (SELECT suggestion_id,SUM(value=1) AS upvotes,SUM(value=-1) AS downvotes,SUM(value) AS score
+  `;
+const projection = `${fields} LEFT JOIN (SELECT suggestion_id,SUM(value=1) AS upvotes,SUM(value=-1) AS downvotes,SUM(value) AS score
     FROM suggestion_votes GROUP BY suggestion_id) v ON v.suggestion_id=s.id`;
 export function contentDTO(row) {
   return {
@@ -83,6 +86,28 @@ export async function getContent(input, { user }) {
   const row = await contentRow(input.kind, input.id, user.id);
   return { [input.kind]: contentDTO(row), comments: await commentsFor(row.id) };
 }
+export async function invalidateFeed() {
+  // Fence off reads that began before this write committed.
+  await cache
+    .set(feedKey, String(Date.now()) + ':' + Math.random(), { ttl: 30 })
+    .catch(() => {});
+}
+
+async function cachedPage(ranking, viewer) {
+  // Only ranking and totals are shared. Visibility and personal fields are read live.
+  const rows = await db.all(
+    `${fields} JOIN (
+       SELECT key AS position, json_extract(value,'$.id') AS id,
+         json_extract(value,'$.score') AS score, json_extract(value,'$.upvotes') AS upvotes,
+         json_extract(value,'$.downvotes') AS downvotes
+       FROM json_each(:ranking)
+     ) v ON s.id=v.id WHERE s.deleted_at IS NULL ORDER BY v.position`,
+    { ':ranking': JSON.stringify(ranking.items), ':viewer': viewer },
+  );
+  if (rows.length !== ranking.items.length) return null;
+  return { ...ranking, items: rows.map(contentDTO) };
+}
+
 export async function listContent(input, { user }) {
   const type = input.kind ?? 'all';
   if (type !== 'all') kind(type);
@@ -139,6 +164,20 @@ export async function listContent(input, { user }) {
       after = `(COALESCE(v.score,0),COALESCE(v.upvotes,0),s.created_at,s.id)<(:score,:upvotes,:time,:id)`;
     }
   }
+  const cacheable =
+    type === 'all' &&
+    !mine &&
+    sort === 'rating' &&
+    !search &&
+    !after &&
+    limit === 20;
+  const previous = cacheable
+    ? await cache.get(feedKey).catch(() => undefined)
+    : undefined;
+  if (previous?.items) {
+    const page = await cachedPage(previous, user.id);
+    if (page) return page;
+  }
   const count = await db.get(
     `SELECT COUNT(*) AS total FROM suggestions s WHERE ${filter}`,
     {
@@ -181,6 +220,20 @@ export async function listContent(input, { user }) {
       score: last.score,
       upvotes: last.upvotes,
     });
+  }
+  if (previous !== undefined) {
+    const ranking = {
+      ...result,
+      items: page.map(({ id, score, upvotes, downvotes }) => ({
+        id,
+        score,
+        upvotes,
+        downvotes,
+      })),
+    };
+    await cache
+      .compareAndSwap(feedKey, previous, ranking, { ttl: 15 })
+      .catch(() => {});
   }
   return result;
 }

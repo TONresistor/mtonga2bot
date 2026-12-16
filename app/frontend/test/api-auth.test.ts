@@ -4,6 +4,8 @@ import {
   createSuggestionComment,
   fetchAvatar,
   listContent,
+  preloadFeed,
+  takePreloadedFeed,
 } from '../src/api/index.js'
 import { call } from '../src/api/serverless.js'
 import type { ServerlessError } from '../src/api/serverless.js'
@@ -82,6 +84,23 @@ test('avatar bytes travel as JSON without an API token or public file URL', asyn
     new Uint8Array([1, 2, 3]),
   )
 })
+test('avatar requests share a pending download, cache success and retry failures', async () => {
+  let calls = 0
+  install((_name, _input, done) => {
+    calls++
+    if (calls === 1) done({ type: 'error', message: 'temporary failure' })
+    else done(null, { base64: 'AQID', content_type: 'image/jpeg' })
+  })
+  const path = 'issue:7:42'
+  await assert.rejects(fetchAvatar(path), /temporary failure/)
+  const [first, second] = await Promise.all([
+    fetchAvatar(path),
+    fetchAvatar(path),
+  ])
+  assert.equal(first, second)
+  assert.equal(await fetchAvatar(path), first)
+  assert.equal(calls, 2)
+})
 test('comment replies retain their parent id', async () => {
   install((name, input, done) => {
     assert.equal(name, 'createComment')
@@ -139,4 +158,23 @@ test('missing SDK and endpoint errors fail explicitly', async () => {
     done({ message: 'too many requests', type: 'ENDPOINT_ERROR' }),
   )
   await assert.rejects(call('createContent'), /too many requests/)
+})
+
+test('the launch feed is fetched once and only reused on the first visit', async () => {
+  let calls = 0
+  install((name, input, done) => {
+    calls++
+    assert.equal(name, 'listContent')
+    assert.deepEqual(input, {
+      kind: 'all',
+      mine: false,
+      sort: 'rating',
+      limit: 20,
+    })
+    done(null, { items: [], total: 0, totals: { suggestions: 0, issues: 0 } })
+  })
+  preloadFeed()
+  assert.equal((await takePreloadedFeed())?.total, 0)
+  assert.equal(takePreloadedFeed(), undefined)
+  assert.equal(calls, 1)
 })

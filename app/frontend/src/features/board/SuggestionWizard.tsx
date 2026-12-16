@@ -7,7 +7,7 @@ import {
   type SuggestionTag,
   type WebAppUser,
 } from '../../api/index'
-import resistanceDogAdminAvatar from '../../assets/resistance-dog-admin.png'
+import resistanceDogAdminAvatar from '../../assets/resistance-dog-admin.webp'
 import { Avatar } from '../../components/Avatar'
 import { MTongaFlag } from '../../components/MTongaFlag'
 import { TelegramIcon } from '../../components/TelegramIcon'

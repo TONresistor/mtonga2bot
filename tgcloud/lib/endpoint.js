@@ -1,11 +1,11 @@
 import { authenticated } from './users.js';
 import { configuration, isAdmin, canModerate } from './config.js';
-import { drain } from './notifications/queue.js';
+import { tasks } from 'sdk';
 import { reject } from './validation.js';
 
 export function endpoint(
   action,
-  { admin = false, moderation = false, drainNotifications = true } = {},
+  { admin = false, moderation = false, notify = false } = {},
 ) {
   return async function (input, ctx) {
     const config = await configuration();
@@ -18,11 +18,14 @@ export function endpoint(
       config,
       initData: ctx.initData,
     });
-    if (drainNotifications && config.notification_mode === 'interactions') {
+    if (notify && config.notification_mode === 'interactions') {
       try {
-        await drain(config);
+        await tasks.enqueue('notifications');
       } catch (error) {
-        console.error('Notification batch failed', error);
+        console.error(
+          'Notification enqueue failed; scheduled recovery will retry',
+          error,
+        );
       }
     }
     return result;

@@ -103,7 +103,7 @@ async function addAdmin(message, config, command) {
   await api.sendMessage({ chat_id: sender, text });
 }
 
-async function handleMessage(message) {
+export async function message(message) {
   const config = await configuration();
   const user = message.from;
   if (
@@ -131,20 +131,7 @@ async function handleMessage(message) {
     });
   }
 }
-export async function message(input) {
-  await handleMessage(input);
-  await drainOnInteraction();
-}
-async function drainOnInteraction() {
-  const config = await configuration();
-  if (config.notification_mode === 'interactions') {
-    try {
-      await drain(config);
-    } catch (error) {
-      console.error('Notification batch failed', error);
-    }
-  }
-}
+
 export async function membership(update) {
   await configuration();
   if (
@@ -161,5 +148,4 @@ export async function membership(update) {
       status === 'member',
       update.date * 1000,
     );
-  await drainOnInteraction();
 }

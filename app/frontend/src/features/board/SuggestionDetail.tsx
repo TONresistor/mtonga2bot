@@ -37,6 +37,7 @@ export function SuggestionDetail({
   id,
   onClose,
   onChanged,
+  onDeleted,
   user,
 }: {
   miniAppURL: string
@@ -44,7 +45,8 @@ export function SuggestionDetail({
   kind?: ContentKind
   id: number
   onClose: () => void
-  onChanged: () => void
+  onChanged: (update: (item: BoardContent) => BoardContent) => void
+  onDeleted: () => void
   user?: WebAppUser
 }) {
   const { t, lang } = useT()
@@ -115,9 +117,20 @@ export function SuggestionDetail({
         kind === 'issue'
           ? (await voteIssue(id, next)).issue
           : (await voteSuggestion(id, next)).suggestion
-      setData((current) => current && { ...current, content })
+      const { upvotes, downvotes, score, user_vote } = content
+      const applyVote = (item: BoardContent) => ({
+        ...item,
+        upvotes,
+        downvotes,
+        score,
+        user_vote,
+      })
+      setData(
+        (current) =>
+          current && { ...current, content: applyVote(current.content) },
+      )
+      onChanged(applyVote)
       window.Telegram?.WebApp?.HapticFeedback?.selectionChanged()
-      onChanged()
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : 'error')
     } finally {
@@ -149,7 +162,7 @@ export function SuggestionDetail({
       setReplyTo(null)
       setScrollRequest((current) => current + 1)
       window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success')
-      onChanged()
+      onChanged((item) => ({ ...item, comment_count: item.comment_count + 1 }))
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : 'error')
     } finally {
@@ -168,7 +181,13 @@ export function SuggestionDetail({
         kind === 'issue'
           ? (await setIssueSubscription(id, next)).issue
           : (await setSuggestionSubscription(id, next)).suggestion
-      setData((current) => current && { ...current, content })
+      setData(
+        (current) =>
+          current && {
+            ...current,
+            content: { ...current.content, subscribed: content.subscribed },
+          },
+      )
       window.Telegram?.WebApp?.HapticFeedback?.selectionChanged()
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : 'error')
@@ -226,7 +245,7 @@ export function SuggestionDetail({
       if (kind === 'issue') await adminDeleteIssue(id)
       else await adminDeleteSuggestion(id)
       window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success')
-      onChanged()
+      onDeleted()
       onClose()
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : 'error')
@@ -269,7 +288,10 @@ export function SuggestionDetail({
       )
       if (replyTo?.id === commentID) setReplyTo(null)
       window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success')
-      onChanged()
+      onChanged((item) => ({
+        ...item,
+        comment_count: Math.max(0, item.comment_count - 1),
+      }))
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : 'error')
     } finally {
@@ -303,9 +325,11 @@ export function SuggestionDetail({
             </button>
           </div>
         ) : !suggestion || !data ? (
-          <p className="mtonga-state muted">
-            {t(kind === 'issue' ? 'issue_loading' : 'mtonga_loading')}
-          </p>
+          <div
+            className="detail-skeleton"
+            role="status"
+            aria-label={t('loading')}
+          />
         ) : (
           <div className="suggestion-detail__content">
             <h1>{suggestion.title}</h1>

@@ -1,6 +1,9 @@
 const FALLBACK_PREFIX = '_tg_cs_fallback:'
 const CLOUD_TIMEOUT_MS = 3_000
 
+export const ONBOARDED_KEY = 'onboarded_mtonga_v1'
+export const LANG_KEY = 'lang'
+
 function readFallback(key: string): string | null {
   try {
     return localStorage.getItem(FALLBACK_PREFIX + key)
@@ -18,9 +21,22 @@ function writeFallback(key: string, value: string): boolean {
   }
 }
 
+export function cachedPreference(key: string, userID: number) {
+  return readFallback(key + ':' + userID)
+}
+
+export function rememberPreference(
+  key: string,
+  userID: number,
+  value: string | null,
+) {
+  writeFallback(key + ':' + userID, value ?? '')
+}
+
 export async function getCloudItem(key: string): Promise<string | null> {
+  const previous = readFallback(key)
   const cs = window.Telegram?.WebApp?.CloudStorage
-  if (!cs) return readFallback(key)
+  if (!cs) return previous
   return new Promise((resolve) => {
     let settled = false
     const finish = (value: string | null) => {
@@ -36,7 +52,7 @@ export async function getCloudItem(key: string): Promise<string | null> {
     try {
       cs.getItem(key, (err, value) => {
         if (settled) return
-        if (err) finish(readFallback(key))
+        if (err || readFallback(key) !== previous) finish(readFallback(key))
         else {
           writeFallback(key, value ?? '')
           finish(value || null)

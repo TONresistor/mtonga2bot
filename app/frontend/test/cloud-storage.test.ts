@@ -124,3 +124,17 @@ test('late cloud reads do not overwrite a newer cached preference', async () => 
     globalThis.clearTimeout = oldClearTimeout
   }
 })
+
+test('a pending cloud read cannot overwrite a local language change', async () => {
+  let finish: ((err: Error | null, value?: string) => void) | undefined
+  install({
+    getItem: (_key, callback) => {
+      finish = callback
+    },
+  })
+  const pending = getCloudItem('lang')
+  local.set('_tg_cs_fallback:lang', 'zh')
+  finish?.(null, 'ru')
+  assert.equal(await pending, 'zh')
+  assert.equal(local.get('_tg_cs_fallback:lang'), 'zh')
+})
