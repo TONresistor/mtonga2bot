@@ -1,4 +1,4 @@
-// Private CLI APIs are deliberately confined to this adapter and pinned to 0.2.0.
+// Private CLI APIs are deliberately confined to this adapter and pinned to 0.3.0.
 // Upgrading the CLI requires reviewing this file, not changing every tool.
 import { readFileSync } from 'node:fs';
 import { syncCapabilities } from '../../node_modules/@tgcloud/cli/src/core/capabilities.js';
@@ -23,7 +23,7 @@ function checkVersion() {
       'utf8',
     ),
   );
-  if (version !== '0.2.0')
+  if (version !== '0.3.0')
     throw new Error(
       'Review the Telegram CLI adapter before upgrading @tgcloud/cli',
     );
