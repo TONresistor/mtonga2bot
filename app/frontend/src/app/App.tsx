@@ -48,9 +48,11 @@ export function App({
     () => contentTargetFromStartParam(session.start_param),
     [session.start_param],
   )
+  const [startGuide, setStartGuide] = useState(false)
+  const [replayWelcome] = useState(() => readWelcomeReplay(user.id))
   const [showWelcome, setShowWelcome] = useState<boolean | null>(() => {
     if (initialContent) return false
-    if (readWelcomeReplay(user.id)) return true
+    if (replayWelcome) return true
     return cachedPreference(ONBOARDED_KEY, user.id) === '1' ? false : null
   })
   const [lang, setLang] = useState(() =>
@@ -66,7 +68,7 @@ export function App({
       setLang(preferredLanguage(saved, user.language_code))
     })
     void onboarded.then((value) => {
-      rememberPreference(ONBOARDED_KEY, user.id, value)
+      if (value === '1') rememberPreference(ONBOARDED_KEY, user.id, value)
       setShowWelcome((current) => current ?? value !== '1')
     })
   }, [language, onboarded, user.id, user.language_code])
@@ -86,8 +88,9 @@ export function App({
     window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success')
     rememberPreference(ONBOARDED_KEY, user.id, '1')
     void setCloudItem(ONBOARDED_KEY, '1')
+    setStartGuide(!replayWelcome)
     setShowWelcome(false)
-  }, [user.id])
+  }, [user.id, replayWelcome])
 
   let content: ReactNode = null
   if (showWelcome) {
@@ -103,6 +106,7 @@ export function App({
         miniAppURL={session.mini_app_url}
         isAdmin={session.is_admin}
         initialContent={initialContent}
+        startGuide={startGuide}
         onLanguageChange={changeLang}
       />
     )

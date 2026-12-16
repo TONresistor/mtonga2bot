@@ -68,6 +68,7 @@ function availableSteps(): boolean[] {
 export function WizardGuideTour({ onClose }: { onClose: () => void }) {
   const { t } = useT()
   const dialogRef = useRef<HTMLDivElement>(null)
+  const popoverRef = useRef<HTMLElement>(null)
   const [stepIndex, setStepIndex] = useState(0)
   const [available, setAvailable] = useState<boolean[]>(() =>
     STEPS.map(() => true),
@@ -158,19 +159,23 @@ export function WizardGuideTour({ onClose }: { onClose: () => void }) {
       const viewportWidth = window.innerWidth
       const viewportHeight = window.innerHeight
       const edgeInset = 4
-      const horizontalGutter = step.target === 'tabs' ? 16 : 8
-      const verticalGutter = 8
+      const horizontalGutter = step.target === 'contribute' ? 5 : 4
+      const verticalGutter = horizontalGutter
       const spotlightLeft = Math.max(edgeInset, rect.left - horizontalGutter)
       const spotlightTop = Math.max(edgeInset, rect.top - verticalGutter)
-      const popoverWidth = Math.min(360, viewportWidth - 24)
+      const popoverWidth = Math.min(360, viewportWidth - 32)
       const popoverLeft = Math.max(
-        12,
+        16,
         Math.min(
           rect.left + rect.width / 2 - popoverWidth / 2,
-          viewportWidth - popoverWidth - 12,
+          viewportWidth - popoverWidth - 16,
         ),
       )
-      const placement = rect.bottom + 210 <= viewportHeight ? 'below' : 'above'
+      const gap = verticalGutter + 22
+      const below = viewportHeight - rect.bottom - gap - 12
+      const above = rect.top - gap - 12
+      const height = popoverRef.current?.offsetHeight ?? 215
+      const placement = below >= height || below >= above ? 'below' : 'above'
       setAnchor({
         left: spotlightLeft,
         top: spotlightTop,
@@ -191,8 +196,8 @@ export function WizardGuideTour({ onClose }: { onClose: () => void }) {
         placement,
         popoverOffset:
           placement === 'below'
-            ? Math.min(rect.bottom + 16, viewportHeight - 12)
-            : Math.max(viewportHeight - rect.top + 16, 12),
+            ? rect.bottom + gap
+            : viewportHeight - rect.top + gap,
         popoverLeft,
         popoverWidth,
         arrowLeft: Math.max(
@@ -205,6 +210,7 @@ export function WizardGuideTour({ onClose }: { onClose: () => void }) {
     frame = window.requestAnimationFrame(update)
     const observer = new ResizeObserver(update)
     observer.observe(target)
+    if (popoverRef.current) observer.observe(popoverRef.current)
     const screen = target.closest<HTMLElement>('.screen')
     screen?.addEventListener('scroll', update, { passive: true })
     window.addEventListener('resize', update)
@@ -236,6 +242,7 @@ export function WizardGuideTour({ onClose }: { onClose: () => void }) {
     width: anchor.popoverWidth,
     '--guide-tour-arrow-left': `${anchor.arrowLeft}px`,
   }
+  popoverStyle.maxHeight = `calc(100dvh - ${anchor.popoverOffset + 12}px - var(${anchor.placement === 'below' ? '--app-safe-bottom' : '--app-safe-top'}))`
   if (anchor.placement === 'below') popoverStyle.top = anchor.popoverOffset
   else popoverStyle.bottom = anchor.popoverOffset
 
@@ -246,6 +253,7 @@ export function WizardGuideTour({ onClose }: { onClose: () => void }) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="guide-tour-title"
+      aria-describedby="guide-tour-body"
     >
       <div
         className="guide-tour__spotlight"
@@ -258,6 +266,7 @@ export function WizardGuideTour({ onClose }: { onClose: () => void }) {
         }}
       />
       <section
+        ref={popoverRef}
         className={`guide-tour__popover guide-tour__popover--${anchor.placement}`}
         style={popoverStyle}
       >
@@ -275,25 +284,35 @@ export function WizardGuideTour({ onClose }: { onClose: () => void }) {
                   available[index] && (
                     <span
                       key={item.target}
-                      className={`guide-tour__dot${index === stepIndex ? ' guide-tour__dot--active' : ''}`}
+                      className={`guide-tour__dot${index <= stepIndex ? ' guide-tour__dot--active' : ''}`}
                     />
                   ),
               )}
             </div>
-            <button type="button" className="guide-tour__skip" onClick={close}>
-              {t('guide_tour_skip')}
-            </button>
+            <span className="guide-tour__count" aria-hidden="true">
+              {progressIndex + 1} / {availableIndices.length}
+            </span>
+            {hasNext && (
+              <button
+                type="button"
+                className="guide-tour__skip"
+                onClick={close}
+              >
+                {t('guide_tour_skip')}
+              </button>
+            )}
           </div>
           <h2 id="guide-tour-title">{t(step.title)}</h2>
-          <p>{t(step.body)}</p>
+          <p id="guide-tour-body">{t(step.body)}</p>
           <div className="guide-tour__actions">
             {hasPrevious && (
               <button
                 type="button"
                 className="guide-tour__back"
+                aria-label={t('guide_tour_back')}
                 onClick={() => move('back')}
               >
-                {t('guide_tour_back')}
+                <span aria-hidden="true">←</span>
               </button>
             )}
             <button
@@ -302,6 +321,7 @@ export function WizardGuideTour({ onClose }: { onClose: () => void }) {
               onClick={() => move('next')}
             >
               {t(hasNext ? 'guide_tour_next' : 'guide_tour_done')}
+              {hasNext && <span aria-hidden="true">→</span>}
             </button>
           </div>
         </div>

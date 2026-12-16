@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import type { TelegramWebApp } from '../src/telegram/types.js'
-import { getCloudItem, setCloudItem } from '../src/telegram/cloud-storage.js'
+import {
+  getCloudItem,
+  setCloudItem,
+  cachedPreference,
+  rememberPreference,
+  ONBOARDED_KEY,
+} from '../src/telegram/cloud-storage.js'
 
 const local = new Map<string, string>()
 const originalLocalStorage = Object.getOwnPropertyDescriptor(
@@ -137,4 +143,13 @@ test('a pending cloud read cannot overwrite a local language change', async () =
   finish?.(null, 'ru')
   assert.equal(await pending, 'zh')
   assert.equal(local.get('_tg_cs_fallback:lang'), 'zh')
+})
+
+test('welcome completion stays scoped to the verified account when cloud storage is offline', async () => {
+  install(undefined)
+  local.set('_tg_cs_fallback:' + ONBOARDED_KEY, '1')
+  rememberPreference(ONBOARDED_KEY, 42, '1')
+  assert.equal(cachedPreference(ONBOARDED_KEY, 42), '1')
+  assert.equal(cachedPreference(ONBOARDED_KEY, 43), null)
+  assert.equal(await getCloudItem(ONBOARDED_KEY), null)
 })

@@ -82,6 +82,8 @@
 .mtonga-tabs {
   position: relative;
   display: flex;
+  width: fit-content;
+  max-width: 100%;
   gap: 16px;
   overflow-x: auto;
   scrollbar-width: none;

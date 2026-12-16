@@ -1,12 +1,4 @@
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { WebAppUser } from '../api/index'
 import { Avatar } from '../components/Avatar'
 import { BottomNav, type NavItem } from '../components/BottomNav'
@@ -14,15 +6,10 @@ import MTongaTabIcon from '../components/MTongaTabIcon'
 import { MTonga } from '../features/board/MTonga'
 import type { ContentTarget } from '../features/board/suggestion-links'
 import { NotificationAccessProvider } from '../features/notifications/NotificationAccess'
+import { WizardGuideTour } from '../features/guide-tour/WizardGuideTour'
 import { ProfilePage } from '../features/profile/ProfilePage'
 import { useT, type Lang } from '../i18n/index'
 import { useExperimentalFeatures } from './experimental-features'
-
-const WizardGuideTour = lazy(() =>
-  import('../features/guide-tour/WizardGuideTour').then((module) => ({
-    default: module.WizardGuideTour,
-  })),
-)
 
 type TabId = 'mtonga' | 'profile'
 
@@ -31,19 +18,22 @@ export function Main({
   miniAppURL,
   isAdmin,
   initialContent,
+  startGuide,
   onLanguageChange,
 }: {
   user: WebAppUser
   miniAppURL: string
   isAdmin: boolean
   initialContent: ContentTarget | null
+  startGuide: boolean
   onLanguageChange: (lang: Lang) => void
 }) {
   const { t } = useT()
   const experimentalFeatures = useExperimentalFeatures(user.id, isAdmin)
   const [tab, setTab] = useState<TabId>('mtonga')
   const [launchContent, setLaunchContent] = useState(initialContent)
-  const [guideTourOpen, setGuideTourOpen] = useState(false)
+  const [guideTourOpen, setGuideTourOpen] = useState(startGuide)
+  const closeGuide = useCallback(() => setGuideTourOpen(false), [])
   const otherScreen = useRef<HTMLDivElement>(null)
   const consumeLaunchContent = useCallback(() => setLaunchContent(null), [])
 
@@ -121,11 +111,7 @@ export function Main({
             setTab(id as TabId)
           }}
         />
-        {guideTourOpen && (
-          <Suspense fallback={null}>
-            <WizardGuideTour onClose={() => setGuideTourOpen(false)} />
-          </Suspense>
-        )}
+        {guideTourOpen && <WizardGuideTour onClose={closeGuide} />}
       </div>
     </NotificationAccessProvider>
   )

@@ -38,6 +38,11 @@ test('guide tour is available directly in Profile and uses stable board targets'
   assert.match(main, /setTab\('mtonga'\)[\s\S]*setGuideTourOpen\(true\)/)
   for (const target of ['search', 'contribute'])
     assert.match(board, new RegExp(`data-guide-tour="${target}"`))
+  assert.equal(board.match(/data-guide-tour="contribute"/g)?.length, 1)
+  assert.match(
+    board,
+    /className="mtonga-create-button"\s+data-guide-tour="contribute"/,
+  )
   assert.match(tabs, /data-guide-tour="tabs"/)
   assert.match(card, /guideTarget \? 'card'/)
   assert.doesNotMatch(tour, /initDataUnsafe/)

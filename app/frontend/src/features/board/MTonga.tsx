@@ -242,7 +242,7 @@ export function MTonga({
   })
   const creationActions =
     promptMode === 'buttons' ? (
-      <div className="mtonga-create-actions" data-guide-tour="contribute">
+      <div className="mtonga-create-actions">
         {kind !== 'issue' && (
           <NewSuggestionButton
             kind="suggestion"
@@ -259,7 +259,7 @@ export function MTonga({
         )}
       </div>
     ) : promptMode === 'contribute' ? (
-      <p className="mtonga-contribute-hint" data-guide-tour="contribute">
+      <p className="mtonga-contribute-hint">
         <button type="button" onClick={() => openSuggestionForm('choose')}>
           <span aria-hidden="true">+</span> {t('mtonga_contribute')}
         </button>
@@ -315,6 +315,7 @@ export function MTonga({
         <button
           type="button"
           className="mtonga-create-button"
+          data-guide-tour="contribute"
           aria-label={t('mtonga_contribute')}
           onClick={() => openSuggestionForm('choose')}
         >

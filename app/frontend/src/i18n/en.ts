@@ -156,18 +156,18 @@ export const en = {
   experimental_beta: 'Beta',
   experimental_replay_welcome: 'Replay slider',
   profile_guide_tour: 'Guided tour',
-  guide_tour_tabs_title: 'Choose what you want to see',
+  guide_tour_tabs_title: 'Explore the board',
   guide_tour_tabs_body:
-    'Browse everything, focus on suggestions or issues, or find your own cards.',
-  guide_tour_search_title: 'Check existing ideas first',
+    'Switch between suggestions and issues. My Cards shows what you’ve posted.',
+  guide_tour_search_title: 'Find similar ideas',
   guide_tour_search_body:
-    'Search the board before contributing to avoid duplicates.',
-  guide_tour_contribute_title: 'Contribute to the plan',
+    'Search for a topic like “Cocoon” to see what others have already shared.',
+  guide_tour_contribute_title: 'Create a card',
   guide_tour_contribute_body:
-    'Submit a concrete suggestion or report an issue the community should solve.',
-  guide_tour_card_title: 'Shape the priorities',
+    'Tap + to suggest an improvement or report a problem. We’ll guide you through each step.',
+  guide_tour_card_title: 'Vote and follow',
   guide_tour_card_body:
-    'Open a card to vote, comment, reply, subscribe or share it.',
+    'Open a card to vote, join the discussion or subscribe to replies.',
   guide_tour_progress: 'Step {current} of {total}',
   guide_tour_skip: 'Skip',
   guide_tour_back: 'Back',

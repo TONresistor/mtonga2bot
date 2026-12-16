@@ -34,7 +34,9 @@ export function rememberPreference(
 }
 
 export async function getCloudItem(key: string): Promise<string | null> {
-  const previous = readFallback(key)
+  // The welcome fallback is read by App only after the account is verified.
+  const fallback = () => (key === ONBOARDED_KEY ? null : readFallback(key))
+  const previous = fallback()
   const cs = window.Telegram?.WebApp?.CloudStorage
   if (!cs) return previous
   return new Promise((resolve) => {
@@ -46,20 +48,20 @@ export async function getCloudItem(key: string): Promise<string | null> {
       resolve(value)
     }
     const timeout = window.setTimeout(
-      () => finish(readFallback(key)),
+      () => finish(fallback()),
       CLOUD_TIMEOUT_MS,
     )
     try {
       cs.getItem(key, (err, value) => {
         if (settled) return
-        if (err || readFallback(key) !== previous) finish(readFallback(key))
+        if (err || fallback() !== previous) finish(fallback())
         else {
-          writeFallback(key, value ?? '')
+          if (key !== ONBOARDED_KEY) writeFallback(key, value ?? '')
           finish(value || null)
         }
       })
     } catch {
-      finish(readFallback(key))
+      finish(fallback())
     }
   })
 }
@@ -68,7 +70,7 @@ export async function setCloudItem(
   key: string,
   value: string,
 ): Promise<boolean> {
-  const cached = writeFallback(key, value)
+  const cached = key !== ONBOARDED_KEY && writeFallback(key, value)
   const cs = window.Telegram?.WebApp?.CloudStorage
   if (!cs) return cached
   return new Promise((resolve) => {

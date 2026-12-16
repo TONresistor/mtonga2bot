@@ -40,9 +40,10 @@ export function FeedTabs({
     }
   }, [kind, active, lang])
   return (
-    <div className="mtonga-tabs-wrap" data-guide-tour="tabs">
+    <div className="mtonga-tabs-wrap">
       <div
         className="mtonga-tabs"
+        data-guide-tour="tabs"
         role="tablist"
         aria-label={t('mtonga_content_type')}
         ref={viewport}
