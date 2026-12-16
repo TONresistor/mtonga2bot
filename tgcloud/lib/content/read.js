@@ -12,8 +12,10 @@ const fields = `SELECT s.*,d.first_name AS author_name,d.username AS author_hand
   (s.author_dev_id=:viewer OR EXISTS(SELECT 1 FROM suggestion_subscriptions WHERE suggestion_id=s.id AND dev_id=:viewer)) AS subscribed
   FROM suggestions s JOIN devs d ON d.id=s.author_dev_id
   `;
-const projection = `${fields} LEFT JOIN (SELECT suggestion_id,SUM(value=1) AS upvotes,SUM(value=-1) AS downvotes,SUM(value) AS score
-    FROM suggestion_votes GROUP BY suggestion_id) v ON v.suggestion_id=s.id`;
+const projection = (
+  single = false,
+) => `${fields} LEFT JOIN (SELECT suggestion_id,SUM(value=1) AS upvotes,SUM(value=-1) AS downvotes,SUM(value) AS score
+    FROM suggestion_votes ${single ? 'WHERE suggestion_id=:id' : ''} GROUP BY suggestion_id) v ON v.suggestion_id=s.id`;
 export function contentDTO(row) {
   return {
     id: row.id,
@@ -43,7 +45,7 @@ export async function contentRow(type, id, viewer) {
   kind(type);
   positiveID(id);
   const row = await db.get(
-    `${projection} WHERE s.id=:id AND s.kind=:kind AND s.deleted_at IS NULL`,
+    `${projection(true)} WHERE s.id=:id AND s.kind=:kind AND s.deleted_at IS NULL`,
     { ':id': id, ':kind': type, ':viewer': viewer },
   );
   if (!row) reject('not found', 'NOT_FOUND');
@@ -69,7 +71,7 @@ function commentDTO(row) {
     };
   return result;
 }
-export async function commentsFor(id) {
+export async function commentsFor(id, commentID) {
   const rows = await db.all(
     `SELECT c.*,d.first_name AS author_name,d.username AS author_handle,
     r.id AS reply_id,r.author_dev_id AS reply_author_id,r.body AS reply_body,
@@ -77,8 +79,9 @@ export async function commentsFor(id) {
     FROM suggestion_comments c JOIN devs d ON d.id=c.author_dev_id
     LEFT JOIN suggestion_comments r ON r.id=c.reply_to_comment_id AND r.deleted_at IS NULL
     LEFT JOIN devs rd ON rd.id=r.author_dev_id
-    WHERE c.suggestion_id=:id AND c.deleted_at IS NULL ORDER BY c.created_at,c.id`,
-    { ':id': id },
+    WHERE c.suggestion_id=:id AND c.deleted_at IS NULL
+      ${commentID ? 'AND c.id=:comment' : ''} ORDER BY c.created_at,c.id`,
+    commentID ? { ':id': id, ':comment': commentID } : { ':id': id },
   );
   return rows.map(commentDTO);
 }
@@ -178,26 +181,25 @@ export async function listContent(input, { user }) {
     const page = await cachedPage(previous, user.id);
     if (page) return page;
   }
-  const count = await db.get(
-    `SELECT COUNT(*) AS total FROM suggestions s WHERE ${filter}`,
+  const counts = await db.get(
+    `SELECT COALESCE(SUM(s.kind='suggestion'),0) AS suggestions,
+      COALESCE(SUM(s.kind='issue'),0) AS issues,
+      COUNT(*) FILTER (WHERE ${filter}) AS total
+     FROM suggestions s WHERE s.deleted_at IS NULL AND (:author=0 OR s.author_dev_id=:author)`,
     {
       ':kind': type,
-      ':author': mine ? user.id : 0,
+      ':author': params[':author'],
       ':q': search,
       ':q_normalized': search.toLowerCase(),
     },
   );
-  const totals = await db.get(
-    `SELECT COALESCE(SUM(kind='suggestion'),0) AS suggestions,COALESCE(SUM(kind='issue'),0) AS issues
-    FROM suggestions WHERE deleted_at IS NULL AND (:author=0 OR author_dev_id=:author)`,
-    { ':author': params[':author'] },
-  );
+  const totals = { suggestions: counts.suggestions, issues: counts.issues };
   const order =
     sort === 'newest'
       ? 's.created_at DESC,s.id DESC'
       : 'score DESC,upvotes DESC,s.created_at DESC,s.id DESC';
   const rows = await db.all(
-    `${projection} WHERE ${filter}${after ? ` AND ${after}` : ''} ORDER BY ${order} LIMIT :limit`,
+    `${projection()} WHERE ${filter}${after ? ` AND ${after}` : ''} ORDER BY ${order} LIMIT :limit`,
     { ...params, ':limit': limit + 1 },
   );
   const more = rows.length > limit;
@@ -205,7 +207,7 @@ export async function listContent(input, { user }) {
   const result = {
     [type === 'all' ? 'items' : type === 'issue' ? 'issues' : 'suggestions']:
       page.map(contentDTO),
-    total: count.total,
+    total: counts.total,
     totals,
   };
   if (more) {

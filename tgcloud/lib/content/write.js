@@ -28,8 +28,18 @@ export async function createContent(input, { user }) {
     ),
   };
 }
+async function requireContent(input) {
+  kind(input.kind);
+  positiveID(input.id);
+  const row = await db.get(
+    'SELECT author_dev_id FROM suggestions WHERE id=:id AND kind=:kind AND deleted_at IS NULL',
+    { ':id': input.id, ':kind': input.kind },
+  );
+  if (!row) reject('not found', 'NOT_FOUND');
+  return row;
+}
 export async function voteContent(input, { user }) {
-  await contentRow(input.kind, input.id, user.id);
+  await requireContent(input);
   if (![0, -1, 1].includes(input.value)) reject('invalid vote');
   if (input.value === 0)
     await db.run(
@@ -53,10 +63,12 @@ export async function voteContent(input, { user }) {
   };
 }
 export async function subscribeContent(input, { user }) {
-  const row = await contentRow(input.kind, input.id, user.id);
+  const row = await requireContent(input);
   if (typeof input.subscribed !== 'boolean') reject('invalid subscription');
   if (!input.subscribed && row.author_dev_id === user.id)
-    return { [input.kind]: contentDTO(row) };
+    return {
+      [input.kind]: contentDTO(await contentRow(input.kind, input.id, user.id)),
+    };
   try {
     await db.run(
       input.subscribed
@@ -73,27 +85,42 @@ export async function subscribeContent(input, { user }) {
   };
 }
 export async function createComment(input, { user }) {
-  await contentRow(input.kind, input.id, user.id);
+  await requireContent(input);
   const body = text(input.body, 1000, true, 'comment');
   const reply =
     input.reply_to_comment_id == null
       ? null
       : positiveID(input.reply_to_comment_id);
+  const params = {
+    ':id': input.id,
+    ':user': user.id,
+    ':body': body,
+    ':reply': reply,
+  };
+  // A timeout can occur after commit. Reconcile retries against the last seen comment.
+  const retry = input.retry_after_id;
+  if (retry !== undefined && (!Number.isSafeInteger(retry) || retry < 0))
+    reject('invalid retry');
+  const duplicate = `SELECT id FROM suggestion_comments WHERE author_dev_id=:user
+    AND suggestion_id=:id AND id>:after AND body=:body AND reply_to_comment_id IS :reply`;
+  if (retry !== undefined) params[':after'] = retry;
   let result;
   try {
     result = await db.run(
       `INSERT INTO suggestion_comments(suggestion_id,author_dev_id,body,reply_to_comment_id)
-      VALUES(:id,:user,:body,:reply) RETURNING id`,
-      { ':id': input.id, ':user': user.id, ':body': body, ':reply': reply },
+      SELECT :id,:user,:body,:reply ${retry === undefined ? '' : 'WHERE NOT EXISTS (' + duplicate + ')'} RETURNING id`,
+      params,
     );
   } catch (error) {
     databaseError(error);
   }
-  return {
-    comment: (await commentsFor(input.id)).find(
-      (comment) => comment.id === result.rows[0].id,
-    ),
-  };
+  const inserted =
+    result.rows[0] ??
+    (await db.get(duplicate + ' ORDER BY id LIMIT 1', params));
+  if (!inserted) reject('not found', 'NOT_FOUND');
+  const [comment] = await commentsFor(input.id, inserted.id);
+  if (!comment) reject('not found', 'NOT_FOUND');
+  return { comment };
 }
 export async function deleteContent(input, { user }) {
   kind(input.kind);

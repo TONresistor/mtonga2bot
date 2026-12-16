@@ -28,10 +28,18 @@ export function call<T>(
       reject(new DOMException('Aborted', 'AbortError'))
       return
     }
+    const started = performance.now()
     let settled = false
     const finish = (error: Error | null, result?: T) => {
       if (settled) return
       settled = true
+      const metric = 'mtonga:rpc:' + name
+      try {
+        performance.clearMeasures(metric)
+        performance.measure(metric, { start: started })
+      } catch {
+        // Older WebViews may only support named start marks.
+      }
       clearTimeout(timeout)
       signal?.removeEventListener('abort', abort)
       if (error) reject(error)

@@ -20,20 +20,47 @@ function encodeBase64(bytes) {
   return result;
 }
 export async function getAvatar(input, { user }) {
-  const id = input.user_id == null ? user.id : positiveID(input.user_id);
-  if (id !== user.id) {
-    const participant = await db.get(
-      `SELECT 1 FROM suggestions s WHERE s.id=:content AND s.kind=:kind AND s.deleted_at IS NULL
-       AND (s.author_dev_id=:user OR EXISTS(SELECT 1 FROM suggestion_comments c
-         WHERE c.suggestion_id=s.id AND c.author_dev_id=:user AND c.deleted_at IS NULL))`,
+  const batch = input.user_ids !== undefined;
+  const ids = batch ? input.user_ids : [input.user_id ?? user.id];
+  if (!Array.isArray(ids) || !ids.length || ids.length > 6)
+    reject('invalid avatar batch');
+  const unique = [...new Set(ids.map(positiveID))];
+  const allowed = new Set([user.id]);
+  if (unique.some((id) => id !== user.id)) {
+    const rows = await db.all(
+      `SELECT CAST(j.value AS INTEGER) AS id FROM json_each(:ids) j
+       JOIN suggestions s ON s.id=:content AND s.kind=:kind AND s.deleted_at IS NULL
+       WHERE s.author_dev_id=j.value OR EXISTS(SELECT 1 FROM suggestion_comments c
+         WHERE c.suggestion_id=s.id AND c.author_dev_id=j.value AND c.deleted_at IS NULL)`,
       {
+        ':ids': JSON.stringify(unique),
         ':content': positiveID(input.content_id),
         ':kind': kind(input.kind),
-        ':user': id,
       },
     );
-    if (!participant) reject('not found', 'NOT_FOUND');
+    for (const row of rows) allowed.add(row.id);
   }
+  if (!batch) {
+    if (!allowed.has(unique[0])) reject('not found', 'NOT_FOUND');
+    return loadPhoto(unique[0]);
+  }
+  // Telegram rejects numeric object keys when serializing endpoint results.
+  const photos = {};
+  await Promise.all(
+    unique
+      .filter((id) => allowed.has(id))
+      .map(async (id) => {
+        try {
+          photos['u' + id] = await loadPhoto(id);
+        } catch {
+          photos['u' + id] = null;
+        }
+      }),
+  );
+  return { photos };
+}
+
+async function loadPhoto(id) {
   const key = 'avatar:v1:' + id;
   const cached = await cache.get(key).catch(() => null);
   if (cached) return cached;

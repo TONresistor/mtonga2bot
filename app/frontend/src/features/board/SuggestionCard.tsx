@@ -1,15 +1,16 @@
+import { memo } from 'react'
 import type { BoardContent } from '../../api/index'
 import { TelegramIcon } from '../../components/TelegramIcon'
 import { useT } from '../../i18n/index'
 import { suggestionTagDefinition } from './suggestion-tags'
 
-export function SuggestionCard({
+export const SuggestionCard = memo(function SuggestionCard({
   suggestion,
   onOpen,
   guideTarget = false,
 }: {
   suggestion: BoardContent
-  onOpen: () => void
+  onOpen: (item: BoardContent) => void
   guideTarget?: boolean
 }) {
   const { t, lang } = useT()
@@ -32,7 +33,7 @@ export function SuggestionCard({
       className="suggestion-card"
       type="button"
       data-guide-tour={guideTarget ? 'card' : undefined}
-      onClick={onOpen}
+      onClick={() => onOpen(suggestion)}
     >
       <span
         className={`suggestion-card__mark suggestion-card__mark--${suggestion.kind}`}
@@ -79,4 +80,4 @@ export function SuggestionCard({
       </span>
     </button>
   )
-}
+})

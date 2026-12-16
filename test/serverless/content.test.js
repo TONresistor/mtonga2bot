@@ -276,3 +276,35 @@ test('avatar hits still require a visible participant', async () => {
   await remove({ kind: 'suggestion', id: suggestion.id }, ctx(99));
   await assert.rejects(avatar(target, ctx(44)), /not found/);
 });
+
+test('comment retry reconciles a lost response and batch avatars exclude nonparticipants', async () => {
+  const { suggestion } = await create(input, ctx());
+  const target = { kind: 'suggestion', id: suggestion.id, body: 'Hello' };
+  const first = await comment(target, ctx(43));
+  const retry = await comment({ ...target, retry_after_id: 0 }, ctx(43));
+  assert.equal(first.comment.id, retry.comment.id);
+  assert.equal(
+    (await db.get('SELECT count(*) AS n FROM suggestion_comments')).n,
+    1,
+  );
+  const { photos } = await avatar(
+    { kind: 'suggestion', content_id: suggestion.id, user_ids: [42, 43, 44] },
+    ctx(45),
+  );
+  assert.deepEqual(Object.keys(photos).sort(), ['u42', 'u43']);
+});
+
+test('startup drops unavailable card links and preserves valid targets', async () => {
+  const { suggestion } = await create(input, ctx());
+  const launch = async (start_param) => {
+    const context = ctx();
+    context.initData.start_param = start_param;
+    return (await init({}, context)).start_param;
+  };
+  const link = 'suggestion_' + suggestion.id;
+  assert.equal(await launch(''), '');
+  assert.equal(await launch(link), link);
+  assert.equal(await launch('issue_' + suggestion.id), '');
+  await remove({ kind: 'suggestion', id: suggestion.id }, ctx(99));
+  assert.equal(await launch(link), '');
+});

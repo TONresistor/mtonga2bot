@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import {
+  createDetailCache,
+  createFeedCache,
   createSuggestionComment,
   fetchAvatar,
   listContent,
@@ -176,5 +178,100 @@ test('the launch feed is fetched once and only reused on the first visit', async
   preloadFeed()
   assert.equal((await takePreloadedFeed())?.total, 0)
   assert.equal(takePreloadedFeed(), undefined)
+  assert.equal(calls, 1)
+})
+
+test('reopening a card shares the read and immediately returns its comments and votes', async () => {
+  let calls = 0
+  install((name, input, done) => {
+    calls++
+    assert.equal(name, 'getContent')
+    done(null, { issue: { id: input.id, upvotes: 2 }, comments: [{ id: 7 }] })
+  })
+  const get = createDetailCache()
+  const card = get('issue', 1)
+  const first = card.load()
+  assert.equal(get('issue', 1).load(), first)
+  await first
+  card.update(({ content, comments }) => ({
+    content: { ...content, upvotes: 3 },
+    comments,
+  }))
+  for (let i = 0; i < 4; i++) {
+    const reopened = get('issue', 1)
+    assert.equal(reopened.getSnapshot().data?.content.upvotes, 3)
+    assert.equal(reopened.getSnapshot().data?.comments[0].id, 7)
+    await reopened.load()
+  }
+  assert.equal(calls, 1)
+  assert.equal(get('suggestion', 1).getSnapshot().data, null)
+  assert.equal(createDetailCache()('issue', 1).getSnapshot().data, null)
+  card.clear()
+  assert.equal(card.getSnapshot().data, null)
+})
+
+test('stale reads keep the card visible and cannot undo a newer change or deletion', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1 })
+  let finish:
+    | ((error: ServerlessError | null, result?: unknown) => void)
+    | undefined
+  install((_name, _input, done) => {
+    finish = done
+  })
+  const card = createDetailCache()('issue', 1)
+  const response = { issue: { id: 1, upvotes: 1 }, comments: [] }
+  const first = card.load()
+  finish?.(null, response)
+  await first
+  t.mock.timers.tick(16000)
+  const refresh = card.load()
+  assert.equal(card.getSnapshot().data?.content.upvotes, 1)
+  card.update(({ content, comments }) => ({
+    content: { ...content, upvotes: 2 },
+    comments,
+  }))
+  finish?.(null, response)
+  await refresh
+  assert.equal(card.getSnapshot().data?.content.upvotes, 2)
+  const late = card.load()
+  card.clear()
+  finish?.(null, response)
+  await late
+  assert.equal(card.getSnapshot().data, null)
+})
+
+test('tabs restore their scroll and share card changes without another read', async () => {
+  let calls = 0
+  install((_name, _input, done) => {
+    calls++
+    done(null, {
+      items: [{ id: 7, score: 1 }],
+      total: 1,
+      totals: { issues: 1, suggestions: 0 },
+    })
+  })
+  const feeds = createFeedCache(42)
+  const all = feeds.get('all', 'rating', '')
+  await all.load()
+  all.scroll = 300
+  const mine = feeds.get('mine', 'rating', '')
+  await mine.load()
+  feeds.update(7, (item) => ({ ...item, score: 2 }))
+  await feeds.get('all', 'rating', '').load()
+  assert.equal(calls, 2)
+  assert.equal(all.scroll, 300)
+  assert.equal(mine.getSnapshot().page?.items[0].score, 2)
+  feeds.invalidate()
+  assert.equal(all.getSnapshot().page, undefined)
+})
+test('avatars from the same discussion share a batch', async () => {
+  let calls = 0
+  install((_name, input, done) => {
+    calls++
+    assert.deepEqual(input.user_ids, [10, 11])
+    const photo = { base64: 'AQID', content_type: 'image/jpeg' }
+    done(null, { photos: { u10: photo, u11: photo } })
+  })
+  await Promise.all([fetchAvatar('issue:12:10'), fetchAvatar('issue:12:11')])
   assert.equal(calls, 1)
 })

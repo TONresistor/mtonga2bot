@@ -1,17 +1,22 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import {
   adminDeleteIssue,
   adminDeleteSuggestion,
   deleteComment as removeComment,
   createIssueComment,
   createSuggestionComment,
-  getContent,
+  type ContentDetail,
   setIssueSubscription,
   setSuggestionSubscription,
   voteIssue,
   voteSuggestion,
   type BoardContent,
-  type ContentKind,
   type SuggestionComment,
   type WebAppUser,
 } from '../../api/index'
@@ -28,13 +33,11 @@ import {
   useConversationScroll,
 } from './useConversationLayout'
 
-type DetailData = { content: BoardContent; comments: SuggestionComment[] }
-
 export function SuggestionDetail({
   miniAppURL,
   adminModeEnabled,
-  kind = 'suggestion',
-  id,
+  detail,
+  preview,
   onClose,
   onChanged,
   onDeleted,
@@ -42,21 +45,26 @@ export function SuggestionDetail({
 }: {
   miniAppURL: string
   adminModeEnabled: boolean
-  kind?: ContentKind
-  id: number
+  detail: ContentDetail
+  preview?: BoardContent
   onClose: () => void
   onChanged: (update: (item: BoardContent) => BoardContent) => void
   onDeleted: () => void
-  user?: WebAppUser
+  user: WebAppUser
 }) {
   const { t, lang } = useT()
   const notificationAccess = useNotificationAccess()
-  const [data, setData] = useState<DetailData | null>(null)
-  const [error, setError] = useState('')
-  const [voteBusy, setVoteBusy] = useState(false)
+  const { kind, id, load } = detail
+  const {
+    data,
+    error,
+    voting: voteBusy,
+    sending: commentBusy,
+    failedComment,
+  } = useSyncExternalStore(detail.subscribe, detail.getSnapshot)
+  const [animateEntry] = useState(() => !data)
   const [comment, setComment] = useState('')
   const [replyTo, setReplyTo] = useState<SuggestionComment | null>(null)
-  const [commentBusy, setCommentBusy] = useState(false)
   const [actionError, setActionError] = useState('')
   const [subscriptionBusy, setSubscriptionBusy] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -68,31 +76,18 @@ export function SuggestionDetail({
   const commentRef = useRef<HTMLTextAreaElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const [scrollRequest, setScrollRequest] = useState(0)
-  const requestGeneration = useRef(0)
-  const mounted = useRef(false)
   useAutosizeTextarea(commentRef, comment, data !== null && !error)
   useConversationScroll(scrollRef, scrollRequest)
 
-  const load = useCallback(() => {
-    const generation = ++requestGeneration.current
-    setError('')
-    getContent(kind, id)
-      .then((result) => {
-        if (mounted.current && requestGeneration.current === generation)
-          setData(result)
-      })
-      .catch((reason: unknown) => {
-        if (mounted.current && requestGeneration.current === generation)
-          setError(reason instanceof Error ? reason.message : 'error')
-      })
-  }, [id, kind])
+  useEffect(() => {
+    if (error === 'not found') {
+      onClose()
+      onDeleted()
+    }
+  }, [error, onClose, onDeleted])
 
   useEffect(() => {
-    mounted.current = true
-    load()
-    return () => {
-      mounted.current = false
-    }
+    void load()
   }, [load])
 
   useEffect(() => {
@@ -108,65 +103,121 @@ export function SuggestionDetail({
   }, [onClose])
 
   const vote = async (value: -1 | 1) => {
-    if (!data || voteBusy) return
-    const next = data.content.user_vote === value ? 0 : value
-    setVoteBusy(true)
-    setActionError('')
-    try {
-      const content =
-        kind === 'issue'
-          ? (await voteIssue(id, next)).issue
-          : (await voteSuggestion(id, next)).suggestion
-      const { upvotes, downvotes, score, user_vote } = content
-      const applyVote = (item: BoardContent) => ({
+    if (!data || detail.getSnapshot().voting) return
+    const before = data.content
+    const next = before.user_vote === value ? 0 : value
+    const apply = (
+      { upvotes, downvotes, score, user_vote }: BoardContent,
+      voting: boolean,
+    ) => {
+      const update = (item: BoardContent) => ({
         ...item,
         upvotes,
         downvotes,
         score,
         user_vote,
       })
-      setData(
-        (current) =>
-          current && { ...current, content: applyVote(current.content) },
+      detail.update(
+        (current) => ({ ...current, content: update(current.content) }),
+        { voting },
       )
-      onChanged(applyVote)
-      window.Telegram?.WebApp?.HapticFeedback?.selectionChanged()
-    } catch (reason) {
-      setActionError(reason instanceof Error ? reason.message : 'error')
-    } finally {
-      setVoteBusy(false)
+      onChanged(update)
     }
-  }
-
-  const sendComment = async () => {
-    const body = comment.trim()
-    if (!data || !body || commentBusy) return
-    setCommentBusy(true)
     setActionError('')
+    apply(
+      {
+        ...before,
+        user_vote: next,
+        score: before.score + next - before.user_vote,
+        upvotes:
+          before.upvotes + Number(next === 1) - Number(before.user_vote === 1),
+        downvotes:
+          before.downvotes +
+          Number(next === -1) -
+          Number(before.user_vote === -1),
+      },
+      true,
+    )
+    window.Telegram?.WebApp?.HapticFeedback?.selectionChanged()
     try {
       const result =
         kind === 'issue'
-          ? await createIssueComment(id, body, replyTo?.id)
-          : await createSuggestionComment(id, body, replyTo?.id)
-      setData(
-        (current) =>
-          current && {
-            content: {
-              ...current.content,
-              comment_count: current.content.comment_count + 1,
-            },
-            comments: [...current.comments, result.comment],
-          },
-      )
+          ? (await voteIssue(id, next)).issue
+          : (await voteSuggestion(id, next)).suggestion
+      apply(result, false)
+    } catch (reason) {
+      apply(before, false)
+      setActionError(reason instanceof Error ? reason.message : 'error')
+    }
+  }
+
+  const sendComment = async (retry = false) => {
+    if (!data || detail.getSnapshot().sending || (failedComment && !retry))
+      return
+    const body = retry ? failedComment?.comment.body : comment.trim()
+    if (!body) return
+    const pending: SuggestionComment = failedComment?.comment ?? {
+      id: -1,
+      suggestion_id: id,
+      author_id: user.id,
+      author_name: user.first_name,
+      author_handle: user.username,
+      body,
+      created_at: new Date().toISOString(),
+      reply_to: replyTo ?? undefined,
+    }
+    const after =
+      failedComment?.after ??
+      data.comments.reduce((max, item) => Math.max(max, item.id), 0)
+    setActionError('')
+    if (!retry) {
       setComment('')
       setReplyTo(null)
-      setScrollRequest((current) => current + 1)
+    }
+    const changeCount = (delta: number) => (item: BoardContent) => ({
+      ...item,
+      comment_count: Math.max(0, item.comment_count + delta),
+    })
+    detail.update(
+      (current) => ({
+        ...current,
+        content: changeCount(1)(current.content),
+        comments: [...current.comments, pending],
+      }),
+      { sending: true, failedComment: undefined },
+    )
+    onChanged(changeCount(1))
+    setScrollRequest((current) => current + 1)
+    try {
+      const create =
+        kind === 'issue' ? createIssueComment : createSuggestionComment
+      const result = await create(
+        id,
+        body,
+        pending.reply_to?.id,
+        retry ? after : undefined,
+      )
+      detail.update(
+        (current) => ({
+          ...current,
+          comments: current.comments.map((item) =>
+            item.id === -1 ? result.comment : item,
+          ),
+        }),
+        { sending: false },
+      )
       window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success')
-      onChanged((item) => ({ ...item, comment_count: item.comment_count + 1 }))
     } catch (reason) {
+      detail.update(
+        (current) => ({
+          ...current,
+          content: changeCount(-1)(current.content),
+          comments: current.comments.filter((item) => item.id !== -1),
+        }),
+        { sending: false, failedComment: { comment: pending, after } },
+      )
+      onChanged(changeCount(-1))
       setActionError(reason instanceof Error ? reason.message : 'error')
-    } finally {
-      setCommentBusy(false)
     }
   }
 
@@ -181,13 +232,10 @@ export function SuggestionDetail({
         kind === 'issue'
           ? (await setIssueSubscription(id, next)).issue
           : (await setSuggestionSubscription(id, next)).suggestion
-      setData(
-        (current) =>
-          current && {
-            ...current,
-            content: { ...current.content, subscribed: content.subscribed },
-          },
-      )
+      detail.update((current) => ({
+        ...current,
+        content: { ...current.content, subscribed: content.subscribed },
+      }))
       window.Telegram?.WebApp?.HapticFeedback?.selectionChanged()
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : 'error')
@@ -245,6 +293,7 @@ export function SuggestionDetail({
       if (kind === 'issue') await adminDeleteIssue(id)
       else await adminDeleteSuggestion(id)
       window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success')
+      detail.clear()
       onDeleted()
       onClose()
     } catch (reason) {
@@ -254,52 +303,72 @@ export function SuggestionDetail({
     }
   }
 
-  const deleteComment = async (item: SuggestionComment) => {
-    const own = item.author_id === user?.id
-    if (!data || (!own && !adminModeEnabled) || deletingCommentID !== null)
-      return
-    const commentID = item.id
-    const confirmed = await confirmAdminAction(
-      t('admin_confirm_comment_title'),
-      own ? [...item.body].slice(0, 120).join('') : t('admin_confirm_comment'),
-      t('admin_delete'),
-      t('cancel'),
-    )
-    if (!confirmed) return
-    setDeletingCommentID(commentID)
-    setActionError('')
-    try {
-      await removeComment(commentID)
-      setData(
-        (current) =>
-          current && {
-            content: {
-              ...current.content,
-              comment_count: Math.max(0, current.content.comment_count - 1),
-            },
-            comments: current.comments
-              .filter((item) => item.id !== commentID)
-              .map((item) =>
-                item.reply_to?.id === commentID
-                  ? { ...item, reply_to: undefined }
-                  : item,
-              ),
-          },
+  const deleteComment = useCallback(
+    async (item: SuggestionComment) => {
+      const own = item.author_id === user?.id
+      if (!data || (!own && !adminModeEnabled) || deletingCommentID !== null)
+        return
+      const commentID = item.id
+      const confirmed = await confirmAdminAction(
+        t('admin_confirm_comment_title'),
+        own
+          ? [...item.body].slice(0, 120).join('')
+          : t('admin_confirm_comment'),
+        t('admin_delete'),
+        t('cancel'),
       )
-      if (replyTo?.id === commentID) setReplyTo(null)
-      window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success')
-      onChanged((item) => ({
-        ...item,
-        comment_count: Math.max(0, item.comment_count - 1),
-      }))
-    } catch (reason) {
-      setActionError(reason instanceof Error ? reason.message : 'error')
-    } finally {
-      setDeletingCommentID(null)
-    }
-  }
+      if (!confirmed) return
+      setDeletingCommentID(commentID)
+      setActionError('')
+      try {
+        await removeComment(commentID)
+        detail.update((current) =>
+          !current.comments.some((entry) => entry.id === commentID)
+            ? current
+            : {
+                content: {
+                  ...current.content,
+                  comment_count: Math.max(0, current.content.comment_count - 1),
+                },
+                comments: current.comments
+                  .filter((item) => item.id !== commentID)
+                  .map((item) =>
+                    item.reply_to?.id === commentID
+                      ? { ...item, reply_to: undefined }
+                      : item,
+                  ),
+              },
+        )
+        if (replyTo?.id === commentID) setReplyTo(null)
+        window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success')
+        onChanged((item) => ({
+          ...item,
+          comment_count: Math.max(0, item.comment_count - 1),
+        }))
+      } catch (reason) {
+        setActionError(reason instanceof Error ? reason.message : 'error')
+      } finally {
+        setDeletingCommentID(null)
+      }
+    },
+    [
+      data,
+      user.id,
+      adminModeEnabled,
+      deletingCommentID,
+      t,
+      detail,
+      replyTo,
+      onChanged,
+    ],
+  )
+  const reply = useCallback((item: SuggestionComment) => {
+    setReplyTo(item)
+    window.Telegram?.WebApp?.HapticFeedback?.selectionChanged()
+    window.requestAnimationFrame(() => commentRef.current?.focus())
+  }, [])
 
-  const suggestion = data?.content
+  const suggestion = data?.content ?? preview
   const subscribed = suggestion?.subscribed ?? false
   const author = suggestion
     ? suggestion.author_handle
@@ -314,6 +383,8 @@ export function SuggestionDetail({
       }).format(new Date(suggestion.created_at))
     : ''
 
+  if (error === 'not found') return null
+
   return (
     <div className="suggestion-detail">
       <div className="suggestion-detail__scroll" ref={scrollRef}>
@@ -324,14 +395,17 @@ export function SuggestionDetail({
               {t('mtonga_retry')}
             </button>
           </div>
-        ) : !suggestion || !data ? (
+        ) : !suggestion ? (
           <div
             className="detail-skeleton"
             role="status"
             aria-label={t('loading')}
           />
         ) : (
-          <div className="suggestion-detail__content">
+          <div
+            className="suggestion-detail__content"
+            data-enter={animateEntry || undefined}
+          >
             <h1>{suggestion.title}</h1>
             <p className="suggestion-detail__author">
               {author} · {date}
@@ -393,7 +467,7 @@ export function SuggestionDetail({
                     ? 'suggestion-detail__action--on'
                     : ''
                 }
-                disabled={voteBusy}
+                disabled={!data || voteBusy}
                 onClick={() => vote(1)}
               >
                 <TelegramIcon name="thumb-up" size={20} /> {suggestion.upvotes}
@@ -405,7 +479,7 @@ export function SuggestionDetail({
                     ? 'suggestion-detail__action--on'
                     : ''
                 }
-                disabled={voteBusy}
+                disabled={!data || voteBusy}
                 onClick={() => vote(-1)}
               >
                 <TelegramIcon name="thumb-down" size={20} />{' '}
@@ -413,7 +487,7 @@ export function SuggestionDetail({
               </button>
               <button
                 type="button"
-                disabled={subscriptionBusy}
+                disabled={!data || subscriptionBusy}
                 onClick={() => void toggleSubscription()}
               >
                 <TelegramIcon
@@ -431,7 +505,7 @@ export function SuggestionDetail({
               <button
                 className="suggestion-detail__share"
                 type="button"
-                disabled={shareBusy}
+                disabled={!data || shareBusy}
                 aria-label={t(
                   kind === 'issue' ? 'issue_share' : 'suggestion_share',
                 )}
@@ -443,7 +517,7 @@ export function SuggestionDetail({
                 <button
                   className="suggestion-detail__admin-delete"
                   type="button"
-                  disabled={adminBusy}
+                  disabled={!data || adminBusy}
                   onClick={() => void deleteSuggestion()}
                 >
                   {t(
@@ -467,7 +541,15 @@ export function SuggestionDetail({
                 )}
               </h2>
 
-              {data.comments.length === 0 ? (
+              {!data ? (
+                <div
+                  role="status"
+                  aria-label={t('loading')}
+                  className="feed-skeleton"
+                >
+                  {suggestion.comment_count > 0 && <i />}
+                </div>
+              ) : data.comments.length === 0 ? (
                 <p className="suggestion-comments__empty">
                   {t('suggestion_no_comments')}
                 </p>
@@ -485,14 +567,8 @@ export function SuggestionDetail({
                       adminModeEnabled={adminModeEnabled}
                       own={item.author_id === user?.id}
                       deleting={deletingCommentID !== null}
-                      onDelete={() => void deleteComment(item)}
-                      onReply={() => {
-                        setReplyTo(item)
-                        window.Telegram?.WebApp?.HapticFeedback?.selectionChanged()
-                        window.requestAnimationFrame(() =>
-                          commentRef.current?.focus(),
-                        )
-                      }}
+                      onDelete={deleteComment}
+                      onReply={reply}
                     />
                   ))}
                 </div>
@@ -504,6 +580,41 @@ export function SuggestionDetail({
       {suggestion && data && !error && (
         <div className="suggestion-detail__footer">
           <div className="suggestion-comment-compose">
+            {failedComment && (
+              <div className="suggestion-comment-compose__reply">
+                <span>
+                  <small>{failedComment.comment.body}</small>
+                </span>
+                <button
+                  className="comment-retry"
+                  type="button"
+                  onClick={() => void sendComment(true)}
+                >
+                  {t('mtonga_retry')}
+                </button>
+                <button
+                  type="button"
+                  aria-label={t('cancel')}
+                  onClick={() => {
+                    if (!comment) {
+                      setComment(failedComment.comment.body)
+                      setReplyTo(
+                        data.comments.find(
+                          (item) =>
+                            item.id === failedComment.comment.reply_to?.id,
+                        ) ?? null,
+                      )
+                    }
+                    detail.update((current) => current, {
+                      failedComment: undefined,
+                    })
+                    setActionError('')
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+            )}
             {replyTo && (
               <div className="suggestion-comment-compose__reply">
                 <span>
@@ -532,9 +643,9 @@ export function SuggestionDetail({
             <button
               className="suggestion-comment-compose__send"
               type="button"
-              disabled={!comment.trim() || commentBusy}
+              disabled={!comment.trim() || commentBusy || !!failedComment}
               aria-label={t('suggestion_comment_send')}
-              onClick={sendComment}
+              onClick={() => void sendComment()}
             >
               {commentBusy ? <span>…</span> : <TelegramIcon name="send" />}
             </button>

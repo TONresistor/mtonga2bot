@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { memo, useEffect, useRef } from 'react'
 import {
   contentAuthorAvatarPath,
   type ContentKind,
@@ -8,7 +8,7 @@ import { Avatar } from '../../components/Avatar'
 import { TelegramIcon } from '../../components/TelegramIcon'
 import { useT } from '../../i18n/index'
 
-export function CommentCard({
+export const CommentCard = memo(function CommentCard({
   comment,
   photoURL,
 
@@ -28,11 +28,12 @@ export function CommentCard({
   own: boolean
   adminModeEnabled: boolean
   deleting: boolean
-  onDelete: () => void
-  onReply: () => void
+  onDelete: (item: SuggestionComment) => void
+  onReply: (item: SuggestionComment) => void
 }) {
   const { t, lang } = useT()
-  const canDelete = own || adminModeEnabled
+  const pending = comment.id < 0
+  const canDelete = !pending && (own || adminModeEnabled)
   const press = useRef<{ timer: number; x: number; y: number } | null>(null)
   const cancelPress = () => {
     if (press.current) window.clearTimeout(press.current.timer)
@@ -43,7 +44,7 @@ export function CommentCard({
     cancelPress()
     if (!canDelete || deleting) return
     window.Telegram?.WebApp?.HapticFeedback?.impactOccurred('light')
-    onDelete()
+    onDelete(comment)
   }
   const date = new Intl.DateTimeFormat(lang, {
     month: 'short',
@@ -52,6 +53,7 @@ export function CommentCard({
   return (
     <article
       className="suggestion-comment"
+      aria-busy={pending}
       data-can-delete={canDelete || undefined}
       tabIndex={canDelete ? 0 : undefined}
       aria-label={canDelete ? t('admin_confirm_comment_title') : undefined}
@@ -108,7 +110,8 @@ export function CommentCard({
           type="button"
           className="suggestion-comment__reply-button"
           aria-label={t('suggestion_reply')}
-          onClick={onReply}
+          disabled={pending}
+          onClick={() => onReply(comment)}
         >
           <TelegramIcon name="comment-reply" size={16} />
         </button>
@@ -121,7 +124,7 @@ export function CommentCard({
         )}
         <p>{comment.body}</p>
       </div>
-      <time dateTime={comment.created_at}>{date}</time>
+      <time dateTime={comment.created_at}>{pending ? '…' : date}</time>
     </article>
   )
-}
+})

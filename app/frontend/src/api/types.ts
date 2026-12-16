@@ -90,7 +90,7 @@ export type Issue = {
 
 export type BoardContent = Suggestion | Issue
 
-export type ContentTotals = {
+type ContentTotals = {
   suggestions: number
   issues: number
 }
