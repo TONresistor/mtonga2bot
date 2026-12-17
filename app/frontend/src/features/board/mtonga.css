@@ -56,8 +56,8 @@
   position: sticky;
   top: 0;
   z-index: 20;
-  margin: 8px calc(-1 * var(--app-page-inset)) 0;
-  padding: 0 var(--app-page-inset);
+  margin: 0 calc(-1 * var(--app-page-inset));
+  padding: 8px var(--app-page-inset) 0;
   background: var(--secondary-bg);
 }
 .mtonga-feed-header .mtonga-search {

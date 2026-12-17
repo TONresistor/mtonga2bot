@@ -10,7 +10,7 @@ test('search and tabs share a sticky header at the top of the screen', () => {
   const header = css.match(/\.mtonga-feed-header\s*\{([^}]+)\}/)?.[1] ?? ''
   assert.match(header, /position:\s*sticky/)
   assert.match(header, /top:\s*0;/)
-  assert.match(header, /padding:\s*0\s/)
+  assert.match(header, /padding:\s*8px\s/)
   assert.match(header, /background:/)
 })
 
