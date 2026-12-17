@@ -59,6 +59,9 @@ function commentDTO(row) {
     author_id: row.author_dev_id,
     author_name: row.author_name,
     author_handle: row.author_handle,
+    ...(/^https:\/\/t\.me\/i\/userpic\/320\/[\w-]+\.(?:svg|jpe?g|png|webp)$/.test(
+      row.photo_url,
+    ) && { author_photo_url: row.photo_url }),
     body: row.body,
     created_at: new Date(row.created_at).toISOString(),
   };
@@ -74,7 +77,7 @@ function commentDTO(row) {
 }
 export async function commentsFor(id, commentID) {
   const rows = await db.all(
-    `SELECT c.*,d.first_name AS author_name,d.username AS author_handle,
+    `SELECT c.*,d.photo_url,d.first_name AS author_name,d.username AS author_handle,
     r.id AS reply_id,r.author_dev_id AS reply_author_id,r.body AS reply_body,
     rd.first_name AS reply_author_name,rd.username AS reply_author_handle
     FROM suggestion_comments c JOIN devs d ON d.id=c.author_dev_id

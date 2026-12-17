@@ -507,7 +507,9 @@ export function SuggestionDetail({
                       key={item.id}
                       comment={item}
                       photoURL={
-                        item.author_id === user?.id ? user.photo_url : undefined
+                        item.author_id === user?.id
+                          ? user.photo_url
+                          : item.author_photo_url
                       }
                       contentID={suggestion.id}
                       kind={kind}

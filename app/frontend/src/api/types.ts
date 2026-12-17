@@ -97,6 +97,7 @@ export type SuggestionComment = {
   author_id: number
   author_name: string
   author_handle?: string
+  author_photo_url?: string
   reply_to?: {
     id: number
     author_id: number

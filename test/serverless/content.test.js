@@ -12,6 +12,7 @@ import vote from '../../tgcloud/endpoints/voteContent.js';
 import subscribe from '../../tgcloud/endpoints/subscribeContent.js';
 import init from '../../tgcloud/endpoints/init.js';
 import translateCard from '../../tgcloud/tasks/translateCard.js';
+import getContent from '../../tgcloud/endpoints/getContent.js';
 import avatar from '../../tgcloud/endpoints/getAvatar.js';
 
 const ctx = (id = 42) => ({
@@ -349,4 +350,21 @@ test('startup drops unavailable card links and preserves valid targets', async (
   assert.equal(await launch('issue_' + suggestion.id), '');
   await remove({ kind: 'suggestion', id: suggestion.id }, ctx(99));
   assert.equal(await launch(link), '');
+});
+
+test('comments expose only Telegram userpic URLs from verified authors', async () => {
+  const { suggestion } = await create(input, ctx());
+  const target = { kind: 'suggestion', id: suggestion.id };
+  const author = ctx(43);
+  const photo = 'https://t.me/i/userpic/320/Ab_123-x.svg';
+  author.initData.user.photo_url = photo;
+  const result = await comment({ ...target, body: 'hello' }, author);
+  assert.equal(result.comment.author_photo_url, photo);
+  const read = async () => (await getContent(target, ctx())).comments[0];
+  assert.equal((await read()).author_photo_url, photo);
+  for (const url of [photo + '?token=secret', 'https://example.org/photo']) {
+    author.initData.user.photo_url = url;
+    await init({}, author);
+    assert.equal((await read()).author_photo_url, undefined);
+  }
 });
