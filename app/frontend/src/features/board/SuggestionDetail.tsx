@@ -42,6 +42,7 @@ export function SuggestionDetail({
   onClose,
   onChanged,
   onDeleted,
+  onEdit,
   user,
 }: {
   miniAppURL: string
@@ -50,6 +51,7 @@ export function SuggestionDetail({
   preview?: BoardContent
   onClose: () => void
   onChanged: (update: (item: BoardContent) => BoardContent) => void
+  onEdit: (item: BoardContent) => void
   onDeleted: () => void
   user: WebAppUser
 }) {
@@ -61,6 +63,19 @@ export function SuggestionDetail({
     error,
     voting: voteBusy,
   } = useSyncExternalStore(detail.subscribe, detail.getSnapshot)
+  const [expired, setExpired] = useState(false)
+  const deadline =
+    data && data.content.author_id === user.id
+      ? Date.parse(data.content.created_at) + 3600000
+      : 0
+  useEffect(() => {
+    if (!deadline) return
+    const timer = window.setTimeout(
+      () => setExpired(true),
+      Math.max(0, deadline - Date.now()),
+    )
+    return () => window.clearTimeout(timer)
+  }, [deadline])
   const [animateEntry] = useState(() => !data)
   const [replyTo, setReplyTo] = useState<SuggestionComment | null>(null)
   const [actionError, setActionError] = useState('')
@@ -297,7 +312,7 @@ export function SuggestionDetail({
   }, [])
 
   const original = data?.content ?? preview
-  const translations = original?.translations ?? preview?.translations
+  const translations = original?.translations
   const suggestion = original
     ? localizedCard({ ...original, translations }, lang)
     : undefined
@@ -310,7 +325,7 @@ export function SuggestionDetail({
       }, delay),
     )
     return () => timers.forEach((timer) => window.clearTimeout(timer))
-  }, [detail, waitingForTranslation])
+  }, [detail, waitingForTranslation, original?.body, original?.title])
   useEffect(() => {
     if (translations && preview && !preview.translations) {
       onChanged((item) => ({ ...item, translations }))
@@ -356,6 +371,7 @@ export function SuggestionDetail({
             <h1>{suggestion.title}</h1>
             <p className="suggestion-detail__author">
               {author} · {date}
+              {suggestion.edited && ' · ' + t('edit_label')}
             </p>
 
             <div className="suggestion-detail__tags">
@@ -460,6 +476,11 @@ export function SuggestionDetail({
               >
                 <TelegramIcon name="share" size={20} />
               </button>
+              {data && !expired && Date.now() < deadline && (
+                <button type="button" onClick={() => onEdit(data.content)}>
+                  {t('edit_action')}
+                </button>
+              )}
               {adminModeEnabled && (
                 <button
                   className="suggestion-detail__admin-delete"

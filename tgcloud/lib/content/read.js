@@ -39,6 +39,7 @@ export function contentDTO(row) {
     comment_count: row.comment_count,
     user_vote: row.user_vote,
     subscribed: !!row.subscribed,
+    edited: row.updated_at > row.created_at,
     created_at: new Date(row.created_at).toISOString(),
   };
 }

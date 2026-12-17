@@ -4,34 +4,54 @@ import { positiveID, text, reject, databaseError } from '../validation.js';
 import { contentInput, kind } from './validation.js';
 import { contentRow, contentDTO, commentsFor, invalidateFeed } from './read.js';
 
-export async function createContent(input, { user }) {
+function contentParams(input, user) {
   const data = contentInput(input);
   data.title_search = data.title.toLowerCase();
   data.body_search = data.body.toLowerCase();
+  return Object.fromEntries([
+    [':author', user.id],
+    ...Object.entries(data).map(([key, value]) => [':' + key, value]),
+  ]);
+}
+
+export async function createContent(input, { user }) {
   let result;
   try {
     result = await db.run(
       `INSERT INTO suggestions(author_dev_id,kind,title,body,what_we_want,issue_description,why_it_matters,how_to_achieve,tags,title_search,body_search)
       VALUES(:author,:kind,:title,:body,:what_we_want,:issue_description,:why_it_matters,:how_to_achieve,:tags,:title_search,:body_search) RETURNING id`,
-      Object.fromEntries([
-        [':author', user.id],
-        ...Object.entries(data).map(([key, value]) => [':' + key, value]),
-      ]),
+      contentParams(input, user),
     );
   } catch (error) {
     databaseError(error);
   }
+  return savedContent(input.kind, result.rows[0].id, user);
+}
+
+export async function editContent(input, { user }) {
+  const id = positiveID(input.id);
+  const result = await db.run(
+    `UPDATE suggestions SET title=:title,body=:body,what_we_want=:what_we_want,
+      issue_description=:issue_description,why_it_matters=:why_it_matters,
+      how_to_achieve=:how_to_achieve,tags=:tags,title_search=:title_search,body_search=:body_search,
+      translations='',translation_search='',translation_attempts=0,translation_retry_at=0,
+      updated_at=max(created_at+1,unixepoch()*1000)
+     WHERE id=:id AND kind=:kind AND author_dev_id=:author AND deleted_at IS NULL
+       AND created_at>unixepoch()*1000-3600000 RETURNING id`,
+    { ...contentParams(input, user), ':id': id },
+  );
+  if (!result.rows.length) reject('editing unavailable', 'EDIT_UNAVAILABLE');
+  return savedContent(input.kind, id, user);
+}
+
+async function savedContent(type, id, user) {
   try {
-    await tasks.enqueue('translateCard', { id: result.rows[0].id });
+    await tasks.enqueue('translateCard', { id });
   } catch {
     console.error('Translation queued for scheduled recovery');
   }
   await invalidateFeed();
-  return {
-    [data.kind]: contentDTO(
-      await contentRow(data.kind, result.rows[0].id, user.id),
-    ),
-  };
+  return { [type]: contentDTO(await contentRow(type, id, user.id)) };
 }
 async function requireContent(input) {
   kind(input.kind);

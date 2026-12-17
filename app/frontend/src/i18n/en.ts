@@ -53,6 +53,12 @@ export const en = {
   mtonga_cat_governance: 'Governance',
   mtonga_cat_telegram: 'Telegram',
   mtonga_cat_other: 'Other',
+  edit_action: 'Edit',
+  edit_label: 'Edited',
+  edit_hint: 'You can edit this post for one hour after publication.',
+  edit_confirm: 'Save changes?',
+  edit_saving: 'Saving…',
+  edit_unavailable: 'This post can no longer be edited.',
   suggestion_new_title: 'New Suggestion',
   suggestion_wizard_subtitle:
     "Answer the bot's questions to shape the MTONGA plan.",

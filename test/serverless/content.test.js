@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test, beforeEach } from 'node:test';
 import * as schema from '../../tgcloud/schema.js';
-import { reset, db, sqlite, api, cache, overrideAPI } from './sdk.js';
+import { reset, queued, db, sqlite, api, cache, overrideAPI } from './sdk.js';
 import setup from '../../tgcloud/lib/database/setup.js';
+import edit from '../../tgcloud/endpoints/editContent.js';
 import create from '../../tgcloud/endpoints/createContent.js';
 import comment from '../../tgcloud/endpoints/createComment.js';
 import remove from '../../tgcloud/endpoints/deleteContent.js';
@@ -367,4 +368,55 @@ test('comments expose only Telegram userpic URLs from verified authors', async (
     await init({}, author);
     assert.equal((await read()).author_photo_url, undefined);
   }
+});
+
+test('only the author can edit during the original hour, retaining interactions', async () => {
+  const { suggestion } = await create(input, ctx());
+  const { id } = suggestion;
+  const change = { ...input, id, title: 'Revised title', tags: ['web3'] };
+  await assert.rejects(edit(change, ctx(99)), /editing unavailable/);
+  await vote({ kind: input.kind, id, value: 1 }, ctx(43));
+  await comment({ kind: input.kind, id, body: 'hello' }, ctx(43));
+  sqlite.exec(
+    "UPDATE suggestions SET translations='{}',translation_search='old',translation_attempts=4",
+  );
+  queued.length = 0;
+  const { suggestion: saved } = await edit(change, ctx());
+  assert.equal(saved.id, id);
+  assert.equal(saved.edited, true);
+  assert.equal(saved.created_at, suggestion.created_at);
+  assert.equal(saved.title, change.title);
+  assert.deepEqual(saved.tags, change.tags);
+  assert.equal(saved.comment_count, 1);
+  assert.equal(saved.upvotes, 1);
+  assert.equal(saved.translations, undefined);
+  assert.deepEqual(
+    queued.map((task) => task.name),
+    ['translateCard'],
+  );
+  assert.equal((await list({ q: 'Revised' }, ctx())).total, 1);
+  assert.equal((await list({ q: 'old' }, ctx())).total, 0);
+  sqlite.exec('UPDATE suggestions SET created_at=unixepoch()*1000-3600000');
+  await assert.rejects(
+    edit({ ...change, created_at: Date.now() }, ctx()),
+    /editing unavailable/,
+  );
+});
+
+test('issue edits keep the original kind and cannot restore deleted content', async () => {
+  const issue = {
+    kind: 'issue',
+    title: 'Bug',
+    problem: 'Broken',
+    why_it_matters: 'Why',
+    tags: ['telegram'],
+  };
+  const {
+    issue: { id },
+  } = await create(issue, ctx());
+  await assert.rejects(edit({ ...input, id }, ctx()), /editing unavailable/);
+  const change = { ...issue, id, problem: 'Updated' };
+  assert.equal((await edit(change, ctx())).issue.problem, 'Updated');
+  await remove({ kind: 'issue', id }, ctx(99));
+  await assert.rejects(edit(change, ctx()), /editing unavailable/);
 });

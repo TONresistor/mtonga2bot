@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  createIssue,
-  createSuggestion,
+  saveIssue,
+  saveSuggestion,
   type BoardContent,
   type ContentKind,
   type SuggestionTag,
   type WebAppUser,
 } from '../../api/index'
-import { errorMessage } from '../../api/serverless'
+import { contentErrorCode, errorMessage } from '../../api/serverless'
 import resistanceDogAdminAvatar from '../../assets/resistance-dog-admin.webp'
 import { Avatar } from '../../components/Avatar'
 import { MTongaFlag } from '../../components/MTongaFlag'
@@ -28,24 +28,38 @@ const ANSWER_LIMIT = 2400
 export function SuggestionWizard({
   user,
   kind: initialKind,
+  editing,
   onClose,
   onCheckExisting,
-  onCreated,
+  onSaved,
 }: {
   user: WebAppUser
+  editing?: BoardContent
   kind?: ContentKind
   onClose: () => void
-  onCheckExisting: () => void
-  onCreated: (content: BoardContent) => void
+  onCheckExisting?: () => void
+  onSaved: (content: BoardContent) => void
 }) {
   const { t } = useT()
   const notificationAccess = useNotificationAccess()
   const [kind, setKind] = useState<ContentKind | null>(initialKind ?? null)
-  const steps = contributionSteps(kind, initialKind === undefined)
+  const steps = contributionSteps(kind, initialKind === undefined).filter(
+    (step) => !editing || step.id !== 'duplicates',
+  )
   const [stepIndex, setStepIndex] = useState(0)
-  const [duplicatesChecked, setDuplicatesChecked] = useState(false)
-  const [answers, setAnswers] = useState(EMPTY_ANSWERS)
-  const [tags, setTags] = useState<SuggestionTag[]>([])
+  const [duplicatesChecked, setDuplicatesChecked] = useState(!!editing)
+  const [answers, setAnswers] = useState(() =>
+    editing
+      ? {
+          title: editing.title,
+          what: editing.kind === 'suggestion' ? editing.what_we_want : '',
+          how: editing.kind === 'suggestion' ? editing.how_to_achieve : '',
+          problem: editing.kind === 'issue' ? editing.problem : '',
+          why: editing.why_it_matters,
+        }
+      : EMPTY_ANSWERS,
+  )
+  const [tags, setTags] = useState<SuggestionTag[]>(editing?.tags ?? [])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -127,14 +141,15 @@ export function SuggestionWizard({
       setError(t('suggestion_tags_required'))
       return
     }
-    notificationAccess.request()
+    if (!editing) notificationAccess.request()
     setBusy(true)
     setError('')
     try {
       const content =
         kind === 'issue'
           ? (
-              await createIssue({
+              await saveIssue({
+                ...(editing && { id: editing.id }),
                 title: answers.title.trim(),
                 problem: answers.problem.trim(),
                 why_it_matters: answers.why.trim(),
@@ -142,7 +157,8 @@ export function SuggestionWizard({
               })
             ).issue
           : (
-              await createSuggestion({
+              await saveSuggestion({
+                ...(editing && { id: editing.id }),
                 title: answers.title.trim(),
                 what_we_want: answers.what.trim(),
                 why_it_matters: answers.why.trim(),
@@ -151,9 +167,14 @@ export function SuggestionWizard({
               })
             ).suggestion
       window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success')
-      onCreated(content)
+      onSaved(content)
     } catch (reason) {
-      setError(errorMessage(reason))
+      setError(
+        contentErrorCode(reason) === 'EDIT_UNAVAILABLE' ||
+          errorMessage(reason) === 'editing unavailable'
+          ? t('edit_unavailable')
+          : errorMessage(reason),
+      )
       window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('error')
     } finally {
       setBusy(false)
@@ -190,14 +211,20 @@ export function SuggestionWizard({
         <section className="suggestion-wizard__intro">
           <MTongaFlag className="suggestion-wizard__flag" />
           <h1>
-            {t(kind === 'issue' ? 'issue_new_title' : 'suggestion_new_title')}
+            {editing
+              ? t('edit_action')
+              : t(
+                  kind === 'issue' ? 'issue_new_title' : 'suggestion_new_title',
+                )}
           </h1>
           <p>
-            {t(
-              kind === 'issue'
-                ? 'issue_wizard_subtitle'
-                : 'suggestion_wizard_subtitle',
-            )}
+            {editing
+              ? t('edit_hint')
+              : t(
+                  kind === 'issue'
+                    ? 'issue_wizard_subtitle'
+                    : 'suggestion_wizard_subtitle',
+                )}
           </p>
         </section>
 
@@ -275,6 +302,7 @@ export function SuggestionWizard({
             </BotMessage>
           ) : step.id === 'confirm' ? (
             <ContributionConfirmation
+              editing={!!editing}
               kind={kind}
               answers={answers}
               busy={busy}
@@ -377,6 +405,7 @@ export function SuggestionWizard({
 }
 
 function ContributionConfirmation({
+  editing,
   kind,
   answers,
   busy,
@@ -385,6 +414,7 @@ function ContributionConfirmation({
   back,
 }: {
   kind: ContentKind | null
+  editing: boolean
   answers: typeof EMPTY_ANSWERS
   busy: boolean
   error: string
@@ -417,11 +447,15 @@ function ContributionConfirmation({
         </div>
       </BotMessage>
       <BotMessage
-        question={t(
-          kind === 'issue'
-            ? 'issue_confirm_public'
-            : 'suggestion_confirm_public',
-        )}
+        question={
+          editing
+            ? t('edit_confirm')
+            : t(
+                kind === 'issue'
+                  ? 'issue_confirm_public'
+                  : 'suggestion_confirm_public',
+              )
+        }
         current
       >
         <div className="suggestion-tag-options suggestion-confirm-options">
@@ -429,7 +463,9 @@ function ContributionConfirmation({
             <span className="suggestion-tag-option__check" aria-hidden="true" />
             <span>
               {busy
-                ? t(kind === 'issue' ? 'issue_sending' : 'suggestion_sending')
+                ? editing
+                  ? t('edit_saving')
+                  : t(kind === 'issue' ? 'issue_sending' : 'suggestion_sending')
                 : t('suggestion_confirm_yes')}
             </span>
           </button>

@@ -69,6 +69,7 @@ type CardBase = {
   comment_count: number
   user_vote: -1 | 0 | 1
   subscribed: boolean
+  edited?: boolean
   created_at: string
 }
 

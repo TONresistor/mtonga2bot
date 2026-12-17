@@ -89,23 +89,31 @@ export async function getContent(kind: ContentKind, id: number) {
   }
 }
 
-export function createSuggestion(input: {
+export function saveSuggestion(input: {
+  id?: number
   title: string
   what_we_want: string
   why_it_matters: string
   how_to_achieve: string
   tags: SuggestionTag[]
 }): Promise<{ suggestion: Suggestion }> {
-  return call('createContent', { kind: 'suggestion', ...input })
+  return call(input.id ? 'editContent' : 'createContent', {
+    kind: 'suggestion',
+    ...input,
+  })
 }
 
-export function createIssue(input: {
+export function saveIssue(input: {
+  id?: number
   title: string
   problem: string
   why_it_matters: string
   tags: SuggestionTag[]
 }): Promise<{ issue: Issue }> {
-  return call('createContent', { kind: 'issue', ...input })
+  return call(input.id ? 'editContent' : 'createContent', {
+    kind: 'issue',
+    ...input,
+  })
 }
 
 export function voteSuggestion(

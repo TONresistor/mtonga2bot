@@ -67,7 +67,10 @@ export const SuggestionCard = memo(function SuggestionCard({
         <span className="suggestion-card__footer">
           <span className="suggestion-card__context">
             <span className="suggestion-card__author">{author}</span>
-            <span className="suggestion-card__date">{date}</span>
+            <span className="suggestion-card__date">
+              {date}
+              {suggestion.edited && ' · ' + t('edit_label')}
+            </span>
           </span>
           <span className="suggestion-card__stats">
             <span title={t('mtonga_rating')}>

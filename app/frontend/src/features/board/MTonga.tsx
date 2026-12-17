@@ -34,6 +34,7 @@ export function MTonga({
 }) {
   const { t } = useT()
   const [creating, setCreating] = useState<ContentKind | 'choose' | null>(null)
+  const [editing, setEditing] = useState<BoardContent | null>(null)
   const [getDetail] = useState(createDetailCache)
   const [selected, setSelected] = useState(() =>
     initialContent ? getDetail(initialContent.kind, initialContent.id) : null,
@@ -323,7 +324,7 @@ export function MTonga({
           kind={creating === 'choose' ? undefined : creating}
           onClose={() => setCreating(null)}
           onCheckExisting={checkExistingContributions}
-          onCreated={(suggestion) => {
+          onSaved={(suggestion) => {
             setCreating(null)
             openCard(suggestion)
             refresh()
@@ -331,7 +332,21 @@ export function MTonga({
         />
       )}
 
-      {selected !== null && (
+      {selected && editing && (
+        <SuggestionWizard
+          user={user}
+          kind={editing.kind}
+          editing={editing}
+          onClose={() => setEditing(null)}
+          onSaved={(content) => {
+            selected.update((current) => ({ ...current, content }))
+            board.updateCard(content.id, () => content)
+            setEditing(null)
+          }}
+        />
+      )}
+
+      {selected !== null && !editing && (
         <SuggestionDetail
           user={user}
           miniAppURL={miniAppURL}
@@ -342,6 +357,7 @@ export function MTonga({
             (item) => item.id === selected.id && item.kind === selected.kind,
           )}
           onClose={() => setSelected(null)}
+          onEdit={setEditing}
           onDeleted={refresh}
           onChanged={(update) => board.updateCard(selected.id, update)}
         />

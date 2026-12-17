@@ -57,6 +57,12 @@ export const ru = {
   mtonga_cat_governance: 'Управление',
   mtonga_cat_telegram: 'Telegram',
   mtonga_cat_other: 'Другое',
+  edit_action: 'Изменить',
+  edit_label: 'Изменено',
+  edit_hint: 'Публикацию можно редактировать в течение часа после создания.',
+  edit_confirm: 'Сохранить изменения?',
+  edit_saving: 'Сохранение…',
+  edit_unavailable: 'Эту публикацию больше нельзя изменить.',
   suggestion_new_title: 'Новое предложение',
   suggestion_wizard_subtitle:
     'Ответь на вопросы бота, чтобы сформировать план MTONGA.',
