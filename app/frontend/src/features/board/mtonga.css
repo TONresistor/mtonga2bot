@@ -54,10 +54,10 @@
   grid-template-columns: minmax(0, 1fr) 46px;
   column-gap: 8px;
   position: sticky;
-  top: var(--app-safe-top);
+  top: 0;
   z-index: 20;
-  margin: 0 calc(-1 * var(--app-page-inset));
-  padding: 8px var(--app-page-inset) 0;
+  margin: 8px calc(-1 * var(--app-page-inset)) 0;
+  padding: 0 var(--app-page-inset);
   background: var(--secondary-bg);
 }
 .mtonga-feed-header .mtonga-search {
