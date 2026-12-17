@@ -15,6 +15,14 @@
   max-width: var(--app-content-width);
   margin: 0 auto;
 }
+.screen--board {
+  padding-top: 0;
+}
+
+.screen--board > .screen__body {
+  padding-top: calc(var(--app-safe-top) + 20px);
+}
+
 .screen[hidden] { display: none; }
 
 .mtonga {

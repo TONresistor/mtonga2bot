@@ -64,7 +64,7 @@ export function Main({
   return (
     <NotificationAccessProvider key={user.id} user={user} botURL={miniAppURL}>
       <div className="app-shell">
-        <div className="screen" hidden={tab !== 'mtonga'}>
+        <div className="screen screen--board" hidden={tab !== 'mtonga'}>
           <section className="screen__body">
             <MTonga
               active={tab === 'mtonga'}
