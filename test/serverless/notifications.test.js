@@ -3,6 +3,9 @@ import { test, beforeEach } from 'node:test';
 import * as schema from '../../tgcloud/schema.js';
 import { reset, db, sent, overrideAPI, queued } from './sdk.js';
 import setup from '../../tgcloud/lib/database/setup.js';
+import callback from '../../tgcloud/handlers/callback_query.js';
+import deleteContent from '../../tgcloud/endpoints/deleteContent.js';
+import deleteComment from '../../tgcloud/endpoints/deleteComment.js';
 import create from '../../tgcloud/endpoints/createContent.js';
 import init from '../../tgcloud/endpoints/init.js';
 import notifications from '../../tgcloud/tasks/notifications.js';
@@ -193,4 +196,85 @@ test('moderators receive the same new card alerts once, without global comment a
   );
   assert.match(sent[0].text, /New suggestion/);
   assert.match(sent[1].text, /New issue/);
+});
+
+const actor = (id) => ({ initData: { user: { id, first_name: 'User' + id } } });
+const restore = (data, id = 99) =>
+  callback({
+    id: 'query',
+    data,
+    from: { id },
+    message: { chat: { type: 'private', id }, message_id: 10 },
+  });
+async function moderation() {
+  await db.run(
+    "INSERT INTO settings(key,value) VALUES('admin_owner','99'),('moderator_ids','[51]')",
+  );
+  await setup({ config: { ...config, notification_mode: 'interactions' } });
+  const replies = [];
+  overrideAPI({
+    answerCallbackQuery: async ({ text }) => replies.push(text),
+    editMessageReplyMarkup: async ({ reply_markup }) =>
+      replies.push(reply_markup.inline_keyboard[0][0].url),
+  });
+  return replies;
+}
+test('only the private owner can restore a specific deletion once', async () => {
+  const replies = await moderation();
+  const target = { id: 1, kind: 'suggestion' };
+  await deleteContent(target, actor(51));
+  assert.equal(queued.at(-1).name, 'notifications');
+  await notifications();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].chat_id, 99);
+  assert.match(sent[0].text, /User51 deleted suggestion #1/);
+  assert.match(sent[0].text, /Author: Author/);
+  const button = sent[0].reply_markup.inline_keyboard[0][0];
+  assert.equal(button.text, 'Restore');
+  await restore(button.callback_data, 51);
+  assert.equal(replies.pop(), 'Owner only');
+  await restore(button.callback_data);
+  assert.match(replies.pop(), /startapp=suggestion_1/);
+  assert.equal((await list({}, actor(42))).total, 1);
+  await deleteContent(target, actor(51));
+  await restore(button.callback_data);
+  assert.equal(replies.pop(), 'Already restored or outdated');
+  assert.equal((await list({}, actor(42))).total, 0);
+});
+test('comment alerts survive parent removal and self-deletions stay private', async () => {
+  const replies = await moderation();
+  const target = { id: 1, kind: 'suggestion' };
+  const { comment: c } = await comment(
+    { ...target, body: 'A reply' },
+    actor(43),
+  );
+  const { comment: own } = await comment({ ...target, body: 'Own' }, actor(44));
+  await deleteComment({ id: own.id }, actor(44));
+  await deleteComment({ id: c.id }, actor(51));
+  await deleteContent(target, actor(51));
+  const alerts = await db.all(
+    "SELECT event_key,text FROM notification_deliveries WHERE audience='owner' AND status='pending' ORDER BY id",
+  );
+  assert.equal(alerts.length, 2);
+  assert.match(alerts[0].text, /A reply/);
+  await restore(alerts[0].event_key);
+  assert.equal(replies.pop(), 'Restore the post first');
+  await restore(alerts[1].event_key);
+  await restore(alerts[0].event_key);
+  assert.equal(
+    (
+      await db.get(
+        'SELECT count(*) n FROM suggestion_comments WHERE deleted_at IS NULL',
+      )
+    ).n,
+    1,
+  );
+  assert.equal(
+    (
+      await db.get(
+        "SELECT count(*) n FROM admin_actions WHERE action='restore_comment'",
+      )
+    ).n,
+    1,
+  );
 });

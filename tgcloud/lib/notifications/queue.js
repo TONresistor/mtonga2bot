@@ -38,25 +38,29 @@ export async function drain(config, { limit = 8, budgetMs = 4000 } = {}) {
     );
     const delivery = result.rows[0];
     if (!delivery) break;
-    const row = await db.get(
-      `SELECT s.kind,s.deleted_at,
+    const moderation = delivery.audience === 'owner';
+    const row = moderation
+      ? null
+      : await db.get(
+          `SELECT s.kind,s.deleted_at,
       d.bot_write_allowed,
       EXISTS(SELECT 1 FROM suggestion_subscriptions WHERE suggestion_id=s.id AND dev_id=:user) AS subscribed,
       EXISTS(SELECT 1 FROM suggestion_comments WHERE id=:comment AND suggestion_id=s.id AND deleted_at IS NULL) AS comment_exists,
       EXISTS(SELECT 1 FROM suggestion_comments c JOIN suggestion_comments r ON r.id=c.reply_to_comment_id
         WHERE c.id=:comment AND r.author_dev_id=:user AND r.deleted_at IS NULL) AS direct_reply
       FROM suggestions s LEFT JOIN devs d ON d.id=:user WHERE s.id=:id`,
-      {
-        ':id': delivery.content_id,
-        ':user': delivery.recipient_dev_id,
-        ':comment': delivery.comment_id,
-      },
-    );
-    const allowed =
-      row &&
-      row.deleted_at == null &&
-      (delivery.comment_id == null || row.comment_exists) &&
-      canReceive(config, delivery, row);
+          {
+            ':id': delivery.content_id,
+            ':user': delivery.recipient_dev_id,
+            ':comment': delivery.comment_id,
+          },
+        );
+    const allowed = moderation
+      ? delivery.recipient_dev_id === config.owner
+      : row &&
+        row.deleted_at == null &&
+        (delivery.comment_id == null || row.comment_exists) &&
+        canReceive(config, delivery, row);
     if (!allowed) {
       await finish(delivery, 'cancelled');
       continue;
@@ -72,14 +76,24 @@ export async function drain(config, { limit = 8, budgetMs = 4000 } = {}) {
       await api.sendMessage({
         chat_id: delivery.recipient_dev_id,
         text: delivery.text,
+        ...(moderation && {
+          protect_content: true,
+          link_preview_options: { is_disabled: true },
+        }),
         reply_markup: {
           inline_keyboard: [
             [
-              {
-                text: 'Open App',
-                url: `${miniAppURL(config)}?startapp=${row.kind}_${delivery.content_id}`,
-                style: 'primary',
-              },
+              moderation
+                ? {
+                    text: 'Restore',
+                    callback_data: delivery.event_key,
+                    style: 'primary',
+                  }
+                : {
+                    text: 'Open App',
+                    url: `${miniAppURL(config)}?startapp=${row.kind}_${delivery.content_id}`,
+                    style: 'primary',
+                  },
             ],
           ],
         },

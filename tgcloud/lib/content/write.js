@@ -150,7 +150,7 @@ export async function deleteContent(input, { user }) {
   kind(input.kind);
   positiveID(input.id);
   const result = await db.run(
-    `UPDATE suggestions SET deleted_at=unixepoch()*1000,deleted_by=:user,updated_at=unixepoch()*1000
+    `UPDATE suggestions SET deleted_at=unixepoch()*1000,deleted_by=:user
     WHERE id=:id AND kind=:kind AND deleted_at IS NULL RETURNING id`,
     { ':id': input.id, ':kind': input.kind, ':user': user.id },
   );

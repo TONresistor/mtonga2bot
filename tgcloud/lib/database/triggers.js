@@ -7,7 +7,39 @@ const admins = `SELECT CAST(value AS INTEGER) AS value FROM json_each(
   (SELECT json_extract(value,'$.admin_ids') FROM settings WHERE key='app'))`;
 const publicationText = `'New '||NEW.kind||': "'||NEW.title||'"'||char(10)||'"'||
         substr(CASE NEW.kind WHEN 'issue' THEN NEW.issue_description ELSE NEW.what_we_want END,1,120)||'"'`;
+// Moderation alerts refer to audit events, not live cards. A zero content_id
+// keeps them outside the cancellation rules for deleted posts and comments.
+const moderationTriggers = [
+  `CREATE TRIGGER IF NOT EXISTS moderation_alert AFTER INSERT ON admin_actions
+    WHEN NEW.action IN ('delete_suggestion','delete_issue','delete_comment')
+      AND COALESCE((SELECT value FROM settings WHERE key='importing'),'0')='0' BEGIN
+    INSERT INTO notification_deliveries(event_key,content_id,recipient_dev_id,audience,text)
+      SELECT 'restore:'||NEW.id,0,CAST(owner.value AS INTEGER),'owner',
+        '🗑 '||COALESCE('@'||NULLIF(m.username,''),m.first_name)||' deleted '||
+        NEW.entity_type||' #'||NEW.entity_id||char(10)||
+        'Author: '||COALESCE('@'||NULLIF(a.username,''),a.first_name)||char(10)||
+        CASE WHEN c.id IS NULL THEN '' ELSE 'On #'||s.id||': ' END||
+        COALESCE(json_extract(NULLIF(s.translations,''),'$.en.title'),s.title)||
+        char(10)||char(10)||substr(COALESCE(c.body,s.body),1,1500)
+      FROM settings owner JOIN devs m ON m.id=NEW.admin_dev_id
+      LEFT JOIN suggestion_comments c ON NEW.entity_type='comment' AND c.id=NEW.entity_id
+      JOIN suggestions s ON s.id=COALESCE(c.suggestion_id,NEW.entity_id)
+      JOIN devs a ON a.id=COALESCE(c.author_dev_id,s.author_dev_id)
+      WHERE owner.key='admin_owner' AND CAST(owner.value AS INTEGER)>0
+        AND (NEW.entity_type<>'comment' OR (c.id IS NOT NULL AND c.author_dev_id<>NEW.admin_dev_id));
+  END`,
+  ...['suggestions', 'suggestion_comments'].map((table) => {
+    const type = table === 'suggestions' ? 'NEW.kind' : "'comment'";
+    return `CREATE TRIGGER IF NOT EXISTS moderation_restore_${table} AFTER UPDATE OF deleted_at ON ${table}
+      WHEN OLD.deleted_at IS NOT NULL AND NEW.deleted_at IS NULL BEGIN
+      INSERT INTO admin_actions(admin_dev_id,action,entity_type,entity_id)
+        SELECT CAST(value AS INTEGER),'restore_'||${type},${type},NEW.id FROM settings WHERE key='admin_owner';
+    END`;
+  }),
+];
+
 export const triggers = [
+  ...moderationTriggers,
   `CREATE TRIGGER IF NOT EXISTS content_insert_guard BEFORE INSERT ON suggestions BEGIN
     SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM devs WHERE id=NEW.author_dev_id)
       THEN RAISE(ABORT,'MTONGA_NOT_FOUND') END;
