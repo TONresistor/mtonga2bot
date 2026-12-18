@@ -5,7 +5,8 @@ export async function configuration() {
   const row = await db.get(
     `SELECT value, (SELECT value FROM settings WHERE key='database_version') AS version,
        (SELECT value FROM settings WHERE key='admin_owner') AS owner,
-       (SELECT value FROM settings WHERE key='moderator_ids') AS moderators
+       (SELECT value FROM settings WHERE key='moderator_ids') AS moderators,
+       (SELECT value FROM settings WHERE key='blocked_ids') AS blocked
      FROM settings WHERE key='app'`,
   );
   if (row && row.version !== '1')
@@ -17,6 +18,7 @@ export async function configuration() {
   return {
     ...JSON.parse(row.value),
     owner: row.owner ? JSON.parse(row.owner) : null,
+    blocked: JSON.parse(row.blocked ?? '[]'),
     moderators: JSON.parse(row.moderators ?? '[]'),
   };
 }

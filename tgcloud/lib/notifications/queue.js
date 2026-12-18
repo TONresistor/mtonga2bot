@@ -3,6 +3,7 @@ import { isAdmin, miniAppURL } from '../config.js';
 
 function canReceive(config, delivery, row) {
   const recipient = delivery.recipient_dev_id;
+  if (config.blocked?.includes(recipient)) return false;
   const admin = isAdmin(config, recipient);
   if (delivery.audience === 'moderator')
     return (

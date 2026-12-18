@@ -9,6 +9,8 @@ export function endpoint(
 ) {
   return async function (input, ctx) {
     const config = await configuration();
+    if (config.blocked.includes(ctx?.initData?.user?.id))
+      reject('forbidden', 'FORBIDDEN');
     const user = await authenticated(ctx);
     if (admin && !isAdmin(config, user.id)) reject('forbidden', 'FORBIDDEN');
     if (moderation && !canModerate(config, user.id))

@@ -420,3 +420,24 @@ test('issue edits keep the original kind and cannot restore deleted content', as
   await remove({ kind: 'issue', id }, ctx(99));
   await assert.rejects(edit(change, ctx()), /editing unavailable/);
 });
+
+test('blocking a verified account applies to existing sessions and survives username changes', async () => {
+  const session = ctx(43);
+  await init({}, session);
+  const { suggestion } = await create(input, ctx());
+  await db.run("INSERT INTO settings(key,value) VALUES('blocked_ids','[43]')");
+  session.initData.user.username = 'renamed';
+  const target = { kind: input.kind, id: suggestion.id };
+  await assert.rejects(init({}, session), /forbidden/);
+  await assert.rejects(list({}, session), /forbidden/);
+  await assert.rejects(
+    comment({ ...target, body: 'test' }, session),
+    /forbidden/,
+  );
+  await assert.rejects(create({ ...input, user_id: 42 }, session), /forbidden/);
+  await assert.rejects(
+    create({ ...input, kind: 'issue', problem: 'test' }, session),
+    /forbidden/,
+  );
+  assert.equal((await list({}, ctx())).total, 1);
+});
