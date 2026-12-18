@@ -57,7 +57,7 @@ async function sendWelcome(message, config) {
   await api.sendMessage({ ...options, text });
 }
 
-async function addAdmin(message, config, command) {
+async function ownerCommand(message, config, [, action, bot, argument]) {
   const sender = message.from?.id;
   if (
     !sender ||
@@ -68,37 +68,64 @@ async function addAdmin(message, config, command) {
     message.forward_origin ||
     message.forward_date ||
     message.sender_chat ||
-    (command[1] &&
-      command[1].toLowerCase() !== config.bot_username.toLowerCase())
+    (bot && bot.toLowerCase() !== config.bot_username.toLowerCase())
   )
     return;
 
-  const target = command[2]?.trim() ?? '';
+  const target = argument?.trim() ?? '';
   const id = Number(target);
   const lang = message.from.language_code?.toLowerCase() ?? '';
   const copy = lang.startsWith('ru')
-    ? [
-        'Использование: /addadmin <ID пользователя>',
-        'Уже администратор',
-        'Администратор добавлен',
-      ]
+    ? {
+        usage: `Использование: /${action} <ID пользователя>`,
+        addadmin: ['Уже администратор', 'Администратор добавлен'],
+        ban: ['Уже заблокирован', 'Пользователь заблокирован'],
+        unban: ['Не заблокирован', 'Пользователь разблокирован'],
+        self: 'Нельзя заблокировать себя',
+      }
     : lang.startsWith('zh')
-      ? ['用法：/addadmin <用户 ID>', '已是管理员', '已添加管理员']
-      : ['Usage: /addadmin <user_id>', 'Already an admin', 'Admin added'];
-  let text = copy[0];
-  if (/^[1-9][0-9]*$/.test(target) && Number.isSafeInteger(id)) {
-    let added = false;
-    if (!isAdmin(config, id)) {
+      ? {
+          usage: `用法：/${action} <用户 ID>`,
+          addadmin: ['已是管理员', '已添加管理员'],
+          ban: ['已被封禁', '已封禁用户'],
+          unban: ['用户未被封禁', '已解除封禁'],
+          self: '不能封禁自己',
+        }
+      : {
+          usage: `Usage: /${action} <user_id>`,
+          addadmin: ['Already an admin', 'Admin added'],
+          ban: ['Already banned', 'User banned'],
+          unban: ['Not banned', 'User unbanned'],
+          self: 'You cannot ban yourself',
+        };
+  let text = copy.usage;
+  if (action === 'ban' && id === sender) text = copy.self;
+  else if (/^[1-9][0-9]*$/.test(target) && Number.isSafeInteger(id)) {
+    let changed = false;
+    if (action === 'unban') {
       const result = await db.run(
-        `INSERT INTO settings(key,value) VALUES('moderator_ids',json_array(:id))
+        `UPDATE settings SET value=(
+          SELECT json_group_array(j.value) FROM json_each(settings.value) j WHERE j.value<>:id
+        ) WHERE key='blocked_ids' AND EXISTS(
+          SELECT 1 FROM json_each(settings.value) WHERE value=:id
+        ) RETURNING key`,
+        { ':id': id },
+      );
+      changed = result.rows.length > 0;
+    } else if (action === 'ban' || !isAdmin(config, id)) {
+      const result = await db.run(
+        `INSERT INTO settings(key,value) VALUES(:key,json_array(:id))
          ON CONFLICT(key) DO UPDATE SET value=json_insert(settings.value,'$[#]',:id)
          WHERE NOT EXISTS (SELECT 1 FROM json_each(settings.value) WHERE value=:id)
          RETURNING key`,
-        { ':id': id },
+        {
+          ':key': action === 'ban' ? 'blocked_ids' : 'moderator_ids',
+          ':id': id,
+        },
       );
-      added = result.rows.length > 0;
+      changed = result.rows.length > 0;
     }
-    text = (added ? copy[2] : copy[1]) + ' · ' + target;
+    text = copy[action][changed ? 1 : 0] + ' · ' + target;
   }
   await api.sendMessage({ chat_id: sender, text });
 }
@@ -113,10 +140,10 @@ export async function message(message) {
     message.date > 0
   )
     await observeWriteAccess(user, true, message.date * 1000);
-  const command = /^\/addadmin(?:@(\w+))?(?:\s+([\s\S]*))?$/.exec(
+  const command = /^\/(addadmin|ban|unban)(?:@(\w+))?(?:\s+([\s\S]*))?$/.exec(
     message.text ?? '',
   );
-  if (command) return addAdmin(message, config, command);
+  if (command) return ownerCommand(message, config, command);
   if (/^\/start(?:@\w+)?(?:\s|$)/.test(message.text ?? '')) {
     await sendWelcome(message, config);
   } else if (

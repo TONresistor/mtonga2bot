@@ -141,3 +141,35 @@ test('only the owner can grant moderation, and the grant survives reconfiguratio
     2,
   );
 });
+
+test('private owner commands block and unblock only the requested Telegram ID', async () => {
+  await db.run(
+    "INSERT INTO settings(key,value) VALUES('admin_owner','99'),('moderator_ids','[51]')",
+  );
+  const send = (id, text, extra = {}) =>
+    message({ chat: { type: 'private', id }, from: { id }, text, ...extra });
+  const open = (id) =>
+    init({}, { initData: { user: { id, first_name: 'Test' } } });
+  await send(51, '/ban 42');
+  await send(99, '/ban 42', { chat: { type: 'group', id: -1 } });
+  await send(99, '/ban 42', { forward_origin: { type: 'user' } });
+  await send(99, '/ban@otherbot 42');
+  assert.equal(sent.length, 0);
+  await send(99, '/ban 99');
+  await open(99);
+  await send(99, '/ban 42 43');
+  await open(42);
+  await send(99, '/ban@MTONGAtestbot 42');
+  await send(99, '/ban 42');
+  assert.match(sent.at(-1).text, /Already banned/);
+  await send(99, '/ban 43');
+  await send(51, '/unban 42');
+  await assert.rejects(open(42), /forbidden/);
+  await send(99, '/unban 42');
+  await open(42);
+  await assert.rejects(open(43), /forbidden/);
+  await send(99, '/unban 43');
+  await send(99, '/unban 43');
+  assert.match(sent.at(-1).text, /Not banned/);
+  await open(43);
+});
