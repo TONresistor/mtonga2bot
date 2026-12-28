@@ -322,16 +322,13 @@ export function SuggestionWizard({
                         type="button"
                         role="checkbox"
                         aria-checked={selected}
-                        className={
-                          selected ? 'suggestion-tag-option--selected' : ''
-                        }
                         onClick={() => toggleTag(tag.id)}
                       >
                         <span
                           className="suggestion-tag-option__check"
                           aria-hidden="true"
                         >
-                          {selected ? '✓' : ''}
+                          <span>✓</span>
                         </span>
                         <TelegramIcon
                           name={tag.icon}

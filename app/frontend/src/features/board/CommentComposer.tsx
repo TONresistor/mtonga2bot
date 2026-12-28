@@ -1,4 +1,4 @@
-import { useState, type RefObject } from 'react'
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import {
   createIssueComment,
   createSuggestionComment,
@@ -11,6 +11,7 @@ import { errorMessage } from '../../api/serverless'
 import { TelegramIcon } from '../../components/TelegramIcon'
 import { useT } from '../../i18n/index'
 import { useAutosizeTextarea } from './useConversationLayout'
+import { motionEnabled } from './board-motion'
 
 const PENDING_COMMENT_ID = -1
 const COMMENT_MAX_LENGTH = 1000
@@ -19,6 +20,7 @@ export function CommentComposer({
   detail,
   user,
   commentRef,
+  pendingBodyRef,
   replyTo,
   setReplyTo,
   setActionError,
@@ -28,6 +30,7 @@ export function CommentComposer({
   detail: ContentDetail
   user: WebAppUser
   commentRef: RefObject<HTMLTextAreaElement | null>
+  pendingBodyRef: RefObject<HTMLParagraphElement | null>
   replyTo: SuggestionComment | null
   setReplyTo: (item: SuggestionComment | null) => void
   setActionError: (message: string) => void
@@ -37,8 +40,34 @@ export function CommentComposer({
   const { t } = useT()
   const { kind, id } = detail
   const [comment, setComment] = useState('')
+  const [closingReply, setClosingReply] = useState<SuggestionComment | null>(
+    null,
+  )
+  const quote = replyTo ?? closingReply
+  const retryText = useRef<HTMLElement>(null)
+  const failedOrigin = useRef<DOMRect | undefined>(undefined)
   const { data, sending: commentBusy, failedComment } = detail.getSnapshot()
   useAutosizeTextarea(commentRef, comment, true)
+  useLayoutEffect(() => {
+    const start = failedOrigin.current
+    failedOrigin.current = undefined
+    const text = retryText.current
+    if (!start || !text || !motionEnabled()) return
+    const end = text.getBoundingClientRect()
+    if (start.top < 0 || start.top > end.bottom || !start.width) return
+    const x = start.left - end.left
+    const y = start.top - end.top + (20 - end.height) / 2
+    text.animate(
+      [
+        {
+          transform: `translate(${x}px, ${y}px) scale(${15 / 13})`,
+          color: 'var(--text)',
+        },
+        { transform: 'none', color: 'var(--subtitle)' },
+      ],
+      { duration: 210, easing: 'cubic-bezier(.25,.08,.25,1)' },
+    )
+  }, [failedComment])
   if (!data) return null
   const sendComment = async (retry = false) => {
     if (!data || detail.getSnapshot().sending || (failedComment && !retry))
@@ -97,6 +126,7 @@ export function CommentComposer({
       )
       window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred('success')
     } catch (reason) {
+      failedOrigin.current = pendingBodyRef.current?.getBoundingClientRect()
       detail.update(
         (current) => ({
           ...current,
@@ -118,7 +148,7 @@ export function CommentComposer({
         {failedComment && (
           <div className="suggestion-comment-compose__reply">
             <span>
-              <small>{failedComment.comment.body}</small>
+              <small ref={retryText}>{failedComment.comment.body}</small>
             </span>
             <button
               className="comment-retry"
@@ -149,23 +179,37 @@ export function CommentComposer({
             </button>
           </div>
         )}
-        {replyTo && (
-          <div className="suggestion-comment-compose__reply">
-            <span>
-              <strong>
-                {t('suggestion_replying_to', { name: replyTo.author_name })}
-              </strong>
-              <small>{replyTo.body}</small>
-            </span>
-            <button
-              type="button"
-              aria-label={t('suggestion_cancel_reply')}
-              onClick={() => setReplyTo(null)}
-            >
-              ×
-            </button>
+        <div
+          className="suggestion-comment-compose__quote"
+          inert={!replyTo}
+          onTransitionEnd={(event) => {
+            if (event.propertyName === 'grid-template-rows')
+              setClosingReply(null)
+          }}
+        >
+          <div>
+            {quote && (
+              <div className="suggestion-comment-compose__reply">
+                <span>
+                  <strong>
+                    {t('suggestion_replying_to', { name: quote.author_name })}
+                  </strong>
+                  <small>{quote.body}</small>
+                </span>
+                <button
+                  type="button"
+                  aria-label={t('suggestion_cancel_reply')}
+                  onClick={() => {
+                    if (motionEnabled()) setClosingReply(replyTo)
+                    setReplyTo(null)
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+            )}
           </div>
-        )}
+        </div>
         <textarea
           ref={commentRef}
           value={comment}

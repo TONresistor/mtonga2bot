@@ -18,6 +18,7 @@ import {
   type ContentDetail,
   type ContentKind,
 } from '../../api/index'
+import { captureOrder, foldResults } from './board-motion'
 
 const PREFETCH_DELAY_MS = 450
 const PREFETCH_CARDS = 2
@@ -50,15 +51,29 @@ export function useBoardFeed(
   const loadSentinel = useRef<HTMLDivElement>(null)
   const boardRef = useRef<HTMLDivElement>(null)
   const waitingFor = useRef<typeof feed | null>(null)
+  const reorder = useRef<ReturnType<typeof captureOrder>>(undefined)
+  const skeleton = useRef({ at: 0, height: 0 })
   const [launchFeed] = useState(feed)
 
   useLayoutEffect(() => {
     const board = boardRef.current
     if (!board) return
     const enter = active && !!page && !restored && waitingFor.current === feed
-    board.toggleAttribute('data-enter', enter)
+    if (loading && search)
+      skeleton.current = {
+        at: performance.now(),
+        height:
+          board.querySelector('.feed-skeleton')?.getBoundingClientRect()
+            .height ?? 0,
+      }
+    const folded =
+      enter &&
+      search &&
+      performance.now() - skeleton.current.at >= 150 &&
+      foldResults(board, skeleton.current.height)
+    board.toggleAttribute('data-enter', enter && !folded)
     waitingFor.current = active && loading ? feed : null
-  }, [active, feed, loading, page, restored])
+  }, [active, feed, loading, page, restored, search])
 
   const refresh = () => {
     feeds.invalidate()
@@ -74,6 +89,10 @@ export function useBoardFeed(
     screen.addEventListener('scroll', save, { passive: true })
     return () => screen.removeEventListener('scroll', save)
   }, [feed, active])
+  useLayoutEffect(() => {
+    reorder.current?.()
+    reorder.current = undefined
+  }, [feed])
   useEffect(() => {
     if (!active || covered) return
     const sync = () => {
@@ -155,6 +174,7 @@ export function useBoardFeed(
   const selectSort = (next: SuggestionSort) => {
     if (next === sort) return
     window.Telegram?.WebApp?.HapticFeedback?.selectionChanged()
+    reorder.current = captureOrder(boardRef.current)
     setSorts((current) => ({ ...current, [kind]: next }))
   }
 

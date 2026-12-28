@@ -39,6 +39,12 @@
   border: solid var(--separator);
   transform: translateX(-50%) rotate(45deg);
 }
+@media (prefers-reduced-motion: no-preference) {
+  .guide-tour__popover,
+  .guide-tour__popover::before {
+    transition: left 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
 .guide-tour__popover--below::before {
   top: -8px;
   border-width: 0.5px 0 0 0.5px;

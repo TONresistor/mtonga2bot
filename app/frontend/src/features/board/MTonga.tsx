@@ -6,6 +6,7 @@ import {
   type SuggestionSort,
   type WebAppUser,
 } from '../../api/index'
+import { useCardMotion } from './board-motion'
 import { useBoardFeed } from './useBoardFeed'
 import { MTongaFlag } from '../../components/MTongaFlag'
 import { useT } from '../../i18n/index'
@@ -40,13 +41,6 @@ export function MTonga({
     initialContent ? getDetail(initialContent.kind, initialContent.id) : null,
   )
 
-  const openCard = useCallback(
-    (item: BoardContent) => {
-      const detail = getDetail(item.kind, item.id)
-      setSelected(detail)
-    },
-    [getDetail],
-  )
   const board = useBoardFeed(
     user,
     initialContent?.kind ?? 'all',
@@ -75,6 +69,16 @@ export function MTonga({
     viewKey,
     delaySkeleton,
   } = board
+  const closeCard = useCallback(() => setSelected(null), [])
+  const { fromCard, back } = useCardMotion(boardRef, selected, closeCard)
+  const openCard = useCallback(
+    (item: BoardContent, card?: HTMLElement) => {
+      const detail = getDetail(item.kind, item.id)
+      fromCard(detail.getSnapshot().data ? card : undefined)
+      setSelected(detail)
+    },
+    [getDetail, fromCard],
+  )
   const mixedFeed = kind === 'all' || kind === 'mine'
   const suggestions = page?.items ?? []
   const nextCursor = page?.next_cursor ?? null
@@ -356,7 +360,7 @@ export function MTonga({
           preview={suggestions.find(
             (item) => item.id === selected.id && item.kind === selected.kind,
           )}
-          onClose={() => setSelected(null)}
+          onClose={back}
           onEdit={setEditing}
           onDeleted={refresh}
           onChanged={(update) => board.updateCard(selected.id, update)}

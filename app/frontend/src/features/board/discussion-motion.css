@@ -1,0 +1,49 @@
+.suggestion-detail__footer .suggestion-comment-compose {
+  row-gap: 0;
+}
+.suggestion-comment-compose .suggestion-comment-compose__reply {
+  margin-bottom: 2px;
+}
+.suggestion-comment-compose__reply small {
+  transform-origin: left center;
+}
+.suggestion-comment-compose__quote {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-rows: 1fr;
+}
+.suggestion-comment-compose__quote > div {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.suggestion-comment-compose__quote[inert] {
+  grid-template-rows: 0fr;
+  opacity: 0.32;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .suggestion-comment-compose__quote {
+    transition:
+      grid-template-rows 180ms cubic-bezier(.25, .08, .25, 1),
+      opacity 180ms cubic-bezier(.25, .08, .25, 1);
+  }
+  .suggestion-comment-compose__quote:not([inert]) button {
+    animation: reply-cancel-in 180ms ease;
+  }
+  .suggestion-comment-compose__quote[inert] button {
+    opacity: 0;
+  }
+  @keyframes reply-cancel-in {
+    0%, 50% { opacity: 0; }
+    100% { opacity: 1; }
+  }
+  .suggestion-detail__actions button[aria-busy] .telegram-icon {
+    transform-origin: 40% 80%;
+    transition: transform 145ms ease-out;
+  }
+  .suggestion-detail__actions button[aria-busy='true'] .telegram-icon {
+    transform: translateY(2px) rotate(-18deg) scale(.79);
+    transition-duration: 85ms;
+  }
+}

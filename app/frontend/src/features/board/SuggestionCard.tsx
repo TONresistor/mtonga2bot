@@ -10,7 +10,7 @@ export const SuggestionCard = memo(function SuggestionCard({
   guideTarget = false,
 }: {
   suggestion: BoardContent
-  onOpen: (item: BoardContent) => void
+  onOpen: (item: BoardContent, card: HTMLElement) => void
   guideTarget?: boolean
 }) {
   const { t, lang } = useT()
@@ -34,7 +34,7 @@ export const SuggestionCard = memo(function SuggestionCard({
       className="suggestion-card"
       type="button"
       data-guide-tour={guideTarget ? 'card' : undefined}
-      onClick={() => onOpen(original)}
+      onClick={(event) => onOpen(original, event.currentTarget)}
     >
       <span
         className={`suggestion-card__mark suggestion-card__mark--${suggestion.kind}`}

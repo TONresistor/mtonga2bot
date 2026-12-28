@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef } from 'react'
+import { memo, useEffect, useRef, type RefObject } from 'react'
 import {
   contentAuthorAvatarPath,
   type ContentKind,
@@ -13,6 +13,7 @@ const PRESS_TOLERANCE_PX = 10
 
 export const CommentCard = memo(function CommentCard({
   comment,
+  bodyRef,
   photoURL,
   contentID,
   kind,
@@ -23,6 +24,7 @@ export const CommentCard = memo(function CommentCard({
   onReply,
 }: {
   comment: SuggestionComment
+  bodyRef?: RefObject<HTMLParagraphElement | null>
   photoURL?: string
   contentID: number
   kind: ContentKind
@@ -124,7 +126,7 @@ export const CommentCard = memo(function CommentCard({
             <span>{comment.reply_to.body}</span>
           </div>
         )}
-        <p>{comment.body}</p>
+        <p ref={bodyRef}>{comment.body}</p>
       </div>
       <time dateTime={comment.created_at}>{pending ? '…' : date}</time>
     </article>

@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -25,11 +26,13 @@ import { useNotificationAccess } from '../notifications/NotificationAccess'
 import { contentErrorCode, errorMessage } from '../../api/serverless'
 import { CommentComposer } from './CommentComposer'
 import { CommentCard } from './CommentCard'
+import { captureOrder } from './board-motion'
 import { suggestionCategoryKey } from './suggestion-categories'
 import { contentDeepLink } from './suggestion-links'
 import { shareContent } from './suggestion-share'
 import { suggestionTagDefinition, suggestionTagLabel } from './suggestion-tags'
 import { useConversationScroll } from './useConversationLayout'
+import './discussion-motion.css'
 
 const COPY_FEEDBACK_MS = 1600
 const TRANSLATION_REFRESH_MS = [3000, 8000, 20000]
@@ -78,6 +81,7 @@ export function SuggestionDetail({
   }, [deadline])
   const [animateEntry] = useState(() => !data)
   const [replyTo, setReplyTo] = useState<SuggestionComment | null>(null)
+  const [pressedVote, setPressedVote] = useState<-1 | 1>()
   const [actionError, setActionError] = useState('')
   const [subscriptionBusy, setSubscriptionBusy] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -87,9 +91,16 @@ export function SuggestionDetail({
     null,
   )
   const commentRef = useRef<HTMLTextAreaElement>(null)
+  const pendingBodyRef = useRef<HTMLParagraphElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const closeCommentGap = useRef<ReturnType<typeof captureOrder>>(undefined)
   const [scrollRequest, setScrollRequest] = useState(0)
   useConversationScroll(scrollRef, scrollRequest)
+
+  useLayoutEffect(() => {
+    closeCommentGap.current?.()
+    closeCommentGap.current = undefined
+  }, [data?.comments])
 
   const unavailable = contentErrorCode(error) === 'NOT_FOUND'
   useEffect(() => {
@@ -137,6 +148,7 @@ export function SuggestionDetail({
       onChanged(update)
     }
     setActionError('')
+    setPressedVote(value)
     apply(
       {
         ...before,
@@ -265,6 +277,10 @@ export function SuggestionDetail({
       setActionError('')
       try {
         await removeComment(commentID)
+        closeCommentGap.current = captureOrder(
+          scrollRef.current,
+          '.suggestion-comment',
+        )
         detail.update((current) =>
           !current.comments.some((entry) => entry.id === commentID)
             ? current
@@ -431,6 +447,7 @@ export function SuggestionDetail({
                     : ''
                 }
                 disabled={!data || voteBusy}
+                aria-busy={!!voteBusy && pressedVote === 1}
                 onClick={() => vote(1)}
               >
                 <TelegramIcon name="thumb-up" size={20} /> {suggestion.upvotes}
@@ -443,6 +460,7 @@ export function SuggestionDetail({
                     : ''
                 }
                 disabled={!data || voteBusy}
+                aria-busy={!!voteBusy && pressedVote === -1}
                 onClick={() => vote(-1)}
               >
                 <TelegramIcon name="thumb-down" size={20} />{' '}
@@ -527,6 +545,7 @@ export function SuggestionDetail({
                     <CommentCard
                       key={item.id}
                       comment={item}
+                      bodyRef={item.id < 0 ? pendingBodyRef : undefined}
                       photoURL={
                         item.author_id === user?.id
                           ? user.photo_url
@@ -552,6 +571,7 @@ export function SuggestionDetail({
           detail={detail}
           user={user}
           commentRef={commentRef}
+          pendingBodyRef={pendingBodyRef}
           replyTo={replyTo}
           setReplyTo={setReplyTo}
           setActionError={setActionError}

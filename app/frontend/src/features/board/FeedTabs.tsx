@@ -17,18 +17,29 @@ export function FeedTabs({
   useLayoutEffect(() => {
     const element = viewport.current
     if (!element || !active) return
-    const measure = () =>
+    const selected = element.querySelector<HTMLElement>(
+      '[aria-selected="true"]',
+    )
+    const measureEdges = () =>
       setEdges({
         left: element.scrollLeft > 1,
         right:
           element.scrollWidth - element.clientWidth - element.scrollLeft > 1,
       })
+    const measure = () => {
+      if (selected) {
+        const { left, width } = selected.getBoundingClientRect()
+        const start =
+          left - element.getBoundingClientRect().left + element.scrollLeft
+        element.style.setProperty('--tab-start', `${start}px`)
+        element.style.setProperty('--tab-width', `${width}px`)
+      }
+      measureEdges()
+    }
     const observer = new ResizeObserver(measure)
     observer.observe(element)
-    element.addEventListener('scroll', measure, { passive: true })
-    const selected = element.querySelector<HTMLElement>(
-      '[aria-selected="true"]',
-    )
+    element.querySelectorAll('button').forEach((tab) => observer.observe(tab))
+    element.addEventListener('scroll', measureEdges, { passive: true })
     if (selected) {
       element.scrollLeft =
         selected.offsetLeft - (element.clientWidth - selected.offsetWidth) / 2
@@ -36,7 +47,7 @@ export function FeedTabs({
     measure()
     return () => {
       observer.disconnect()
-      element.removeEventListener('scroll', measure)
+      element.removeEventListener('scroll', measureEdges)
     }
   }, [kind, active, lang])
   return (
